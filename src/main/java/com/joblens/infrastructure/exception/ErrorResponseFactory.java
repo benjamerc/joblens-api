@@ -1,0 +1,28 @@
+package com.joblens.infrastructure.exception;
+
+import jakarta.servlet.RequestDispatcher;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.ResponseEntity;
+import org.springframework.stereotype.Component;
+
+import java.time.Instant;
+import java.util.List;
+
+@Component
+public class ErrorResponseFactory {
+
+    public ResponseEntity<ApiError> build(ErrorCode code, HttpServletRequest request) {
+        return build(code, request, List.of());
+    }
+
+    public ResponseEntity<ApiError> build(ErrorCode code, HttpServletRequest request,
+                                          List<ApiFieldError> details) {
+        ApiError body = new ApiError(code, code.getDefaultMessage(), resolvePath(request), Instant.now(), details);
+        return ResponseEntity.status(code.getStatus()).body(body);
+    }
+
+    private String resolvePath(HttpServletRequest request) {
+        Object errorUri = request.getAttribute(RequestDispatcher.ERROR_REQUEST_URI);
+        return errorUri != null ? errorUri.toString() : request.getRequestURI();
+    }
+}
