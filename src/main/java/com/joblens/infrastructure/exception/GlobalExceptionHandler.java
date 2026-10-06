@@ -5,6 +5,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -23,6 +25,16 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleApplication(ApplicationException ex, HttpServletRequest request) {
         log.warn("{}: {}", ex.getErrorCode(), ex.getMessage());
         return errors.build(ex.getErrorCode(), request);
+    }
+
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<ApiError> handleAuthentication(AuthenticationException ex, HttpServletRequest request) {
+        return errors.build(ErrorCode.ACCESS_TOKEN_INVALID, request);
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ApiError> handleAccessDenied(AccessDeniedException ex, HttpServletRequest request) {
+        return errors.build(ErrorCode.ACCESS_DENIED, request);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
