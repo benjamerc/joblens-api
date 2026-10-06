@@ -26,15 +26,14 @@ public class AuthService {
     }
 
     @Transactional
-    public AuthTokens register(String email, String rawPassword) {
+    public void register(String email, String rawPassword) {
         String normalizedEmail = normalize(email);
         if (userRepository.existsByEmail(normalizedEmail)) {
             throw new EmailAlreadyExistsException();
         }
         try {
-            User user = userRepository.saveAndFlush(
+            userRepository.saveAndFlush(
                     new User(normalizedEmail, passwordEncoder.encode(rawPassword)));
-            return issueTokens(user);
         } catch (DataIntegrityViolationException e) {
             throw new EmailAlreadyExistsException();
         }
