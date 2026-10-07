@@ -1,0 +1,167 @@
+package com.joblens.authentication;
+
+import com.jayway.jsonpath.JsonPath;
+import com.joblens.authentication.domain.entity.RefreshToken;
+import com.joblens.authentication.domain.repository.RefreshTokenRepository;
+import com.joblens.authentication.domain.repository.UserRepository;
+import com.joblens.support.PostgresTestcontainersConfig;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/**
+ * Not @Transactional on purpose: every request commits, so rotate's noRollbackFor
+ * and the bulk revocation are observed as they would be in production.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(PostgresTestcontainersConfig.class)
+@ActiveProfiles("test")
+class AuthFlowIntegrationTest {
+
+    private static final String EMAIL = "flow@example.com";
+    private static final String PASSWORD = "secret-password";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private RefreshTokenRepository refreshTokenRepository;
+
+    @BeforeEach
+    void cleanDatabase() {
+        refreshTokenRepository.deleteAll();
+        userRepository.deleteAll();
+    }
+
+    @Test
+    void register_mixedCaseEmail_persistsLowercaseEmail() throws Exception {
+        register("Flow@Example.COM").andExpect(status().isCreated());
+
+        assertThat(userRepository.existsByEmail(EMAIL)).isTrue();
+    }
+
+    @Test
+    void register_existingEmail_returns409() throws Exception {
+        register(EMAIL).andExpect(status().isCreated());
+
+        register(EMAIL)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EMAIL_ALREADY_EXISTS"));
+    }
+
+    @Test
+    void login_registeredUser_returnsTokens() throws Exception {
+        register(EMAIL).andExpect(status().isCreated());
+
+        login()
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+                .andExpect(jsonPath("$.expiresIn").value(900));
+    }
+
+    @Test
+    void refresh_validToken_rotatesAndRevokesOldToken() throws Exception {
+        String oldToken = registerAndLogin();
+
+        String newToken = refreshTokenFrom(refresh(oldToken).andExpect(status().isOk()));
+
+        assertThat(newToken).isNotEqualTo(oldToken);
+        assertThat(refreshTokenRepository.findAll())
+                .hasSize(2)
+                .filteredOn(RefreshToken::isRevoked)
+                .hasSize(1);
+    }
+
+    @Test
+    void refresh_reusedOldToken_returns401AndRevokesAllSessions() throws Exception {
+        String oldToken = registerAndLogin();
+        String rotatedToken = refreshTokenFrom(refresh(oldToken).andExpect(status().isOk()));
+        String otherSession = refreshTokenFrom(login().andExpect(status().isOk()));
+
+        refresh(oldToken)
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("REFRESH_TOKEN_INVALID"));
+
+        assertThat(refreshTokenRepository.findAll())
+                .hasSize(3)
+                .allMatch(RefreshToken::isRevoked);
+        refresh(rotatedToken).andExpect(status().isUnauthorized());
+        refresh(otherSession).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void logout_calledTwice_returns204AndRevokesToken() throws Exception {
+        String token = registerAndLogin();
+
+        logout(token).andExpect(status().isNoContent());
+        logout(token).andExpect(status().isNoContent());
+
+        assertThat(refreshTokenRepository.findAll()).singleElement()
+                .extracting(RefreshToken::isRevoked)
+                .isEqualTo(true);
+        refresh(token).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void logout_unknownToken_returns204() throws Exception {
+        logout("never-issued-token").andExpect(status().isNoContent());
+    }
+
+    private String registerAndLogin() throws Exception {
+        register(EMAIL).andExpect(status().isCreated());
+        return refreshTokenFrom(login().andExpect(status().isOk()));
+    }
+
+    private ResultActions register(String email) throws Exception {
+        return postJson("/auth/register", """
+                {"email": "%s", "password": "%s"}
+                """.formatted(email, PASSWORD));
+    }
+
+    private ResultActions login() throws Exception {
+        return postJson("/auth/login", """
+                {"email": "%s", "password": "%s"}
+                """.formatted(EMAIL, PASSWORD));
+    }
+
+    private ResultActions refresh(String refreshToken) throws Exception {
+        return postJson("/auth/refresh", refreshTokenBody(refreshToken));
+    }
+
+    private ResultActions logout(String refreshToken) throws Exception {
+        return postJson("/auth/logout", refreshTokenBody(refreshToken));
+    }
+
+    private ResultActions postJson(String path, String body) throws Exception {
+        return mockMvc.perform(post(path)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+    }
+
+    private static String refreshTokenBody(String refreshToken) {
+        return """
+                {"refreshToken": "%s"}
+                """.formatted(refreshToken);
+    }
+
+    private static String refreshTokenFrom(ResultActions result) throws Exception {
+        return JsonPath.read(result.andReturn().getResponse().getContentAsString(), "$.refreshToken");
+    }
+}
