@@ -1,0 +1,12 @@
+# Overrides every value that would otherwise come from .env.
+# The datasource values are placeholders: @ServiceConnection replaces them with the container's.
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost/overridden-by-testcontainers
+    username: test
+    password: test
+
+app:
+  security:
+    jwt:
+      secret: test-only-jwt-secret-with-at-least-256-bits-0123456789abcdef
