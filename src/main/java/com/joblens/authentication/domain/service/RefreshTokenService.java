@@ -50,7 +50,7 @@ public class RefreshTokenService {
                 .orElseThrow(RefreshTokenNotFoundException::new);
 
         if (token.isRevoked()) {
-            int revoked = refreshTokenRepository.revokeAllByUserId(token.getUser().getId());
+            int revoked = refreshTokenRepository.revokeAllByUserId(token.getUser().getId(), Instant.now());
             log.warn("Refresh token reuse detected for user {}, {} active sessions revoked",
                     token.getUser().getPublicId(), revoked);
             throw new RefreshTokenRevokedException();
@@ -75,7 +75,7 @@ public class RefreshTokenService {
 
     @Transactional
     public void revokeAllForUser(Long userId) {
-        refreshTokenRepository.revokeAllByUserId(userId);
+        refreshTokenRepository.revokeAllByUserId(userId, Instant.now());
     }
 
     private static String generateRawToken() {

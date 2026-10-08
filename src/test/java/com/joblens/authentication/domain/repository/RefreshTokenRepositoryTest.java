@@ -14,6 +14,7 @@ import org.springframework.test.context.ActiveProfiles;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -61,7 +62,7 @@ class RefreshTokenRepositoryTest {
         RefreshToken otherUsers = persistToken(other, hash('d'));
         entityManager.flush();
 
-        int revoked = refreshTokenRepository.revokeAllByUserId(owner.getId());
+        int revoked = refreshTokenRepository.revokeAllByUserId(owner.getId(), Instant.now());
 
         assertThat(revoked).isEqualTo(2);
         assertThat(reload(active1).isRevoked()).isTrue();
@@ -70,12 +71,33 @@ class RefreshTokenRepositoryTest {
     }
 
     @Test
+    void revokeAllByUserId_activeTokens_setsUpdatedAtOnlyOnRevokedTokens() {
+        Instant now = Instant.now().plus(Duration.ofMinutes(1)).truncatedTo(ChronoUnit.MICROS);
+        User owner = persistUser("owner@example.com");
+        User other = persistUser("other@example.com");
+        RefreshToken active = persistToken(owner, hash('a'));
+        RefreshToken alreadyRevoked = persistToken(owner, hash('b'));
+        alreadyRevoked.revoke();
+        RefreshToken otherUsers = persistToken(other, hash('c'));
+        entityManager.flush();
+        entityManager.clear();
+        Instant alreadyRevokedUpdatedAt = reload(alreadyRevoked).getUpdatedAt();
+        Instant otherUsersUpdatedAt = reload(otherUsers).getUpdatedAt();
+
+        refreshTokenRepository.revokeAllByUserId(owner.getId(), now);
+
+        assertThat(reload(active).getUpdatedAt()).isEqualTo(now);
+        assertThat(reload(alreadyRevoked).getUpdatedAt()).isEqualTo(alreadyRevokedUpdatedAt);
+        assertThat(reload(otherUsers).getUpdatedAt()).isEqualTo(otherUsersUpdatedAt);
+    }
+
+    @Test
     void revokeAllByUserId_managedTokenInContext_clearsPersistenceContext() {
         User owner = persistUser("owner@example.com");
         RefreshToken token = persistToken(owner, hash('a'));
         entityManager.flush();
 
-        refreshTokenRepository.revokeAllByUserId(owner.getId());
+        refreshTokenRepository.revokeAllByUserId(owner.getId(), Instant.now());
 
         assertThat(entityManager.getEntityManager().contains(token)).isFalse();
         assertThat(reload(token).isRevoked()).isTrue();

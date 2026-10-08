@@ -28,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -120,7 +121,7 @@ class RefreshTokenServiceTest {
 
         service.rotate(RAW_TOKEN);
 
-        verify(refreshTokenRepository, never()).revokeAllByUserId(anyLong());
+        verify(refreshTokenRepository, never()).revokeAllByUserId(anyLong(), any());
     }
 
     @Test
@@ -157,7 +158,7 @@ class RefreshTokenServiceTest {
         when(refreshTokenRepository.findByRefreshTokenHash(sha256(RAW_TOKEN))).thenReturn(Optional.of(revokedToken()));
 
         assertThatThrownBy(() -> service.rotate(RAW_TOKEN)).isInstanceOf(RefreshTokenRevokedException.class);
-        verify(refreshTokenRepository).revokeAllByUserId(USER_ID);
+        verify(refreshTokenRepository).revokeAllByUserId(eq(USER_ID), any(Instant.class));
     }
 
     @Test
@@ -200,14 +201,25 @@ class RefreshTokenServiceTest {
 
         service.revoke(RAW_TOKEN);
 
-        verify(refreshTokenRepository, never()).revokeAllByUserId(anyLong());
+        verify(refreshTokenRepository, never()).revokeAllByUserId(anyLong(), any());
     }
 
     @Test
     void revokeAllForUser_userId_revokesAllTokensOfThatUser() {
         service.revokeAllForUser(USER_ID);
 
-        verify(refreshTokenRepository).revokeAllByUserId(USER_ID);
+        verify(refreshTokenRepository).revokeAllByUserId(eq(USER_ID), any(Instant.class));
+    }
+
+    @Test
+    void revokeAllForUser_userId_passesCurrentInstantAsUpdateTime() {
+        Instant before = Instant.now();
+
+        service.revokeAllForUser(USER_ID);
+
+        ArgumentCaptor<Instant> captor = ArgumentCaptor.forClass(Instant.class);
+        verify(refreshTokenRepository).revokeAllByUserId(eq(USER_ID), captor.capture());
+        assertThat(captor.getValue()).isBetween(before, Instant.now());
     }
 
     private RefreshToken activeToken() {
