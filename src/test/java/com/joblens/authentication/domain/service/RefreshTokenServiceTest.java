@@ -18,8 +18,10 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.Optional;
 
@@ -28,7 +30,6 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -39,6 +40,7 @@ class RefreshTokenServiceTest {
     private static final Duration TTL = Duration.ofDays(7);
     private static final String RAW_TOKEN = "raw-refresh-token";
     private static final long USER_ID = 42L;
+    private static final Instant NOW = Instant.parse("2026-01-15T10:00:00Z");
 
     @Mock
     private RefreshTokenRepository refreshTokenRepository;
@@ -48,7 +50,8 @@ class RefreshTokenServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new RefreshTokenService(refreshTokenRepository, new RefreshTokenProperties(TTL));
+        service = new RefreshTokenService(refreshTokenRepository, new RefreshTokenProperties(TTL),
+                Clock.fixed(NOW, ZoneOffset.UTC));
         user = new User("user@example.com", "hash");
         ReflectionTestUtils.setField(user, "id", USER_ID);
     }
@@ -65,11 +68,9 @@ class RefreshTokenServiceTest {
 
     @Test
     void create_validUser_setsExpirationFromConfiguredTtl() {
-        Instant before = Instant.now();
         service.create(user);
-        Instant after = Instant.now();
 
-        assertThat(captureSavedToken().getExpirationDate()).isBetween(before.plus(TTL), after.plus(TTL));
+        assertThat(captureSavedToken().getExpirationDate()).isEqualTo(NOW.plus(TTL));
     }
 
     @Test
@@ -139,6 +140,22 @@ class RefreshTokenServiceTest {
     }
 
     @Test
+    void rotate_tokenExpiringExactlyNow_throwsRefreshTokenExpiredException() {
+        RefreshToken token = new RefreshToken(user, sha256(RAW_TOKEN), NOW);
+        when(refreshTokenRepository.findByRefreshTokenHash(sha256(RAW_TOKEN))).thenReturn(Optional.of(token));
+
+        assertThatThrownBy(() -> service.rotate(RAW_TOKEN)).isInstanceOf(RefreshTokenExpiredException.class);
+    }
+
+    @Test
+    void rotate_tokenExpiringOneMillisecondAfterNow_issuesNewToken() {
+        RefreshToken token = new RefreshToken(user, sha256(RAW_TOKEN), NOW.plusMillis(1));
+        when(refreshTokenRepository.findByRefreshTokenHash(sha256(RAW_TOKEN))).thenReturn(Optional.of(token));
+
+        assertThat(service.rotate(RAW_TOKEN).user()).isSameAs(user);
+    }
+
+    @Test
     void rotate_expiredToken_doesNotIssueNewToken() {
         when(refreshTokenRepository.findByRefreshTokenHash(sha256(RAW_TOKEN))).thenReturn(Optional.of(expiredToken()));
 
@@ -158,7 +175,7 @@ class RefreshTokenServiceTest {
         when(refreshTokenRepository.findByRefreshTokenHash(sha256(RAW_TOKEN))).thenReturn(Optional.of(revokedToken()));
 
         assertThatThrownBy(() -> service.rotate(RAW_TOKEN)).isInstanceOf(RefreshTokenRevokedException.class);
-        verify(refreshTokenRepository).revokeAllByUserId(eq(USER_ID), any(Instant.class));
+        verify(refreshTokenRepository).revokeAllByUserId(USER_ID, NOW);
     }
 
     @Test
@@ -205,29 +222,18 @@ class RefreshTokenServiceTest {
     }
 
     @Test
-    void revokeAllForUser_userId_revokesAllTokensOfThatUser() {
+    void revokeAllForUser_userId_revokesAllTokensOfThatUserAtCurrentInstant() {
         service.revokeAllForUser(USER_ID);
 
-        verify(refreshTokenRepository).revokeAllByUserId(eq(USER_ID), any(Instant.class));
-    }
-
-    @Test
-    void revokeAllForUser_userId_passesCurrentInstantAsUpdateTime() {
-        Instant before = Instant.now();
-
-        service.revokeAllForUser(USER_ID);
-
-        ArgumentCaptor<Instant> captor = ArgumentCaptor.forClass(Instant.class);
-        verify(refreshTokenRepository).revokeAllByUserId(eq(USER_ID), captor.capture());
-        assertThat(captor.getValue()).isBetween(before, Instant.now());
+        verify(refreshTokenRepository).revokeAllByUserId(USER_ID, NOW);
     }
 
     private RefreshToken activeToken() {
-        return new RefreshToken(user, sha256(RAW_TOKEN), Instant.now().plus(Duration.ofDays(1)));
+        return new RefreshToken(user, sha256(RAW_TOKEN), NOW.plus(Duration.ofDays(1)));
     }
 
     private RefreshToken expiredToken() {
-        return new RefreshToken(user, sha256(RAW_TOKEN), Instant.now().minus(Duration.ofMinutes(1)));
+        return new RefreshToken(user, sha256(RAW_TOKEN), NOW.minus(Duration.ofMinutes(1)));
     }
 
     private RefreshToken revokedToken() {

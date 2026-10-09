@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
@@ -29,6 +30,7 @@ public class RefreshTokenService {
 
     private final RefreshTokenRepository refreshTokenRepository;
     private final RefreshTokenProperties properties;
+    private final Clock clock;
 
     public record RotatedToken(User user, String rawToken) {
     }
@@ -37,7 +39,7 @@ public class RefreshTokenService {
     public String create(User user) {
         String rawToken = generateRawToken();
         refreshTokenRepository.save(new RefreshToken(
-                user, sha256(rawToken), Instant.now().plus(properties.refreshTokenTtl())));
+                user, sha256(rawToken), Instant.now(clock).plus(properties.refreshTokenTtl())));
         return rawToken;
     }
 
@@ -48,14 +50,15 @@ public class RefreshTokenService {
     public RotatedToken rotate(String rawToken) {
         RefreshToken token = refreshTokenRepository.findByRefreshTokenHash(sha256(rawToken))
                 .orElseThrow(RefreshTokenNotFoundException::new);
+        Instant now = Instant.now(clock);
 
         if (token.isRevoked()) {
-            int revoked = refreshTokenRepository.revokeAllByUserId(token.getUser().getId(), Instant.now());
+            int revoked = refreshTokenRepository.revokeAllByUserId(token.getUser().getId(), now);
             log.warn("Refresh token reuse detected for user {}, {} active sessions revoked",
                     token.getUser().getPublicId(), revoked);
             throw new RefreshTokenRevokedException();
         }
-        if (token.isExpired(Instant.now())) {
+        if (token.isExpired(now)) {
             throw new RefreshTokenExpiredException();
         }
 
@@ -75,7 +78,7 @@ public class RefreshTokenService {
 
     @Transactional
     public void revokeAllForUser(Long userId) {
-        refreshTokenRepository.revokeAllByUserId(userId, Instant.now());
+        refreshTokenRepository.revokeAllByUserId(userId, Instant.now(clock));
     }
 
     private static String generateRawToken() {

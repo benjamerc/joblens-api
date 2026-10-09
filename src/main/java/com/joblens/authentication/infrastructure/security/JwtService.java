@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Date;
 import java.util.Optional;
@@ -16,15 +17,17 @@ import java.util.UUID;
 public class JwtService {
 
     private final JwtProperties properties;
+    private final Clock clock;
     private final SecretKey key;
 
-    public JwtService(JwtProperties properties) {
+    public JwtService(JwtProperties properties, Clock clock) {
         this.properties = properties;
+        this.clock = clock;
         this.key = Keys.hmacShaKeyFor(properties.secret().getBytes(StandardCharsets.UTF_8));
     }
 
     public String generateAccessToken(UUID userPublicId) {
-        Instant now = Instant.now();
+        Instant now = Instant.now(clock);
         return Jwts.builder()
                 .issuer(properties.issuer())
                 .subject(userPublicId.toString())
@@ -42,6 +45,7 @@ public class JwtService {
             String subject = Jwts.parser()
                     .verifyWith(key)
                     .requireIssuer(properties.issuer())
+                    .clock(() -> Date.from(clock.instant()))
                     .build()
                     .parseSignedClaims(token)
                     .getPayload()
