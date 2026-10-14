@@ -7,6 +7,7 @@ import com.joblens.authentication.domain.exception.RefreshTokenExpiredException;
 import com.joblens.authentication.domain.exception.RefreshTokenNotFoundException;
 import com.joblens.authentication.domain.exception.RefreshTokenRevokedException;
 import com.joblens.authentication.domain.service.AuthService;
+import com.joblens.infrastructure.config.ClockConfig;
 import com.joblens.infrastructure.exception.ErrorResponseFactory;
 import com.joblens.infrastructure.security.SecurityConfig;
 import com.joblens.infrastructure.security.SecurityErrorHandler;
@@ -34,7 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(AuthController.class)
-@Import({SecurityConfig.class, SecurityErrorHandler.class, ErrorResponseFactory.class})
+@Import({SecurityConfig.class, SecurityErrorHandler.class, ErrorResponseFactory.class, ClockConfig.class})
 class AuthControllerTest {
 
     private static final String EMAIL = "user@example.com";

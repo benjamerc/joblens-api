@@ -6,14 +6,18 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ErrorResponseFactoryTest {
 
-    private final ErrorResponseFactory factory = new ErrorResponseFactory();
+    private static final Instant NOW = Instant.parse("2026-01-01T12:00:00Z");
+
+    private final ErrorResponseFactory factory = new ErrorResponseFactory(Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
     void build_errorCode_usesStatusOfCode() {
@@ -51,13 +55,11 @@ class ErrorResponseFactoryTest {
     }
 
     @Test
-    void build_errorCode_setsCurrentTimestamp() {
-        Instant before = Instant.now();
+    void build_fixedClock_setsTimestampFromClock() {
         ApiError body = factory.build(ErrorCode.INTERNAL_ERROR, request("/x")).getBody();
-        Instant after = Instant.now();
 
         assertThat(body).isNotNull();
-        assertThat(body.timestamp()).isBetween(before, after);
+        assertThat(body.timestamp()).isEqualTo(NOW);
     }
 
     @Test

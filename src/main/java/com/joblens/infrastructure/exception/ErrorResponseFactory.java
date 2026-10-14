@@ -2,14 +2,19 @@ package com.joblens.infrastructure.exception;
 
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 
 @Component
+@RequiredArgsConstructor
 public class ErrorResponseFactory {
+
+    private final Clock clock;
 
     public ResponseEntity<ApiError> build(ErrorCode code, HttpServletRequest request) {
         return build(code, request, List.of());
@@ -17,7 +22,7 @@ public class ErrorResponseFactory {
 
     public ResponseEntity<ApiError> build(ErrorCode code, HttpServletRequest request,
                                           List<ApiFieldError> details) {
-        ApiError body = new ApiError(code, code.getDefaultMessage(), resolvePath(request), Instant.now(), details);
+        ApiError body = new ApiError(code, code.getDefaultMessage(), resolvePath(request), Instant.now(clock), details);
         return ResponseEntity.status(code.getStatus()).body(body);
     }
 
