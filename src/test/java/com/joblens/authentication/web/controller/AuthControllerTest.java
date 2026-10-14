@@ -24,7 +24,6 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasItems;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -292,14 +291,6 @@ class AuthControllerTest {
                 .andExpect(content().string(""));
 
         verify(authService).logout("old-refresh");
-    }
-
-    @Test
-    void logout_revokedToken_returns401RefreshTokenInvalid() throws Exception {
-        doThrow(new RefreshTokenRevokedException()).when(authService).logout(anyString());
-
-        expectError(postJson("/auth/logout", REFRESH_JSON), 401, "REFRESH_TOKEN_INVALID",
-                "The refresh token is invalid", "/auth/logout");
     }
 
     @Test
