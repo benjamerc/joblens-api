@@ -184,13 +184,34 @@ class AuthControllerTest {
     }
 
     @Test
-    void login_shortPassword_doesNotApplySizeConstraint() throws Exception {
+    void login_shortPassword_doesNotApplyMinSizeConstraint() throws Exception {
         when(authService.login(EMAIL, "short")).thenThrow(new InvalidCredentialsException());
 
         postJson("/auth/login", """
                 {"email": "user@example.com", "password": "short"}
                 """)
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void login_passwordLongerThan72_returns400WithPasswordFieldError() throws Exception {
+        expectValidationError(postJson("/auth/login", """
+                {"email": "user@example.com", "password": "%s"}
+                """.formatted("a".repeat(73))), "/auth/login")
+                .andExpect(jsonPath("$.details[*].field", hasItem("password")));
+
+        verifyNoInteractions(authService);
+    }
+
+    @Test
+    void login_passwordOf72_reachesService() throws Exception {
+        String password = "a".repeat(72);
+        when(authService.login(EMAIL, password)).thenReturn(TOKENS);
+
+        postJson("/auth/login", """
+                {"email": "user@example.com", "password": "%s"}
+                """.formatted(password))
+                .andExpect(status().isOk());
     }
 
     @Test
