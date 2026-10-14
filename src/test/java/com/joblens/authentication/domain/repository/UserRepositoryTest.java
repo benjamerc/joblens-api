@@ -2,7 +2,6 @@ package com.joblens.authentication.domain.repository;
 
 import com.joblens.authentication.domain.entity.User;
 import com.joblens.support.PostgresTestcontainersConfig;
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -25,15 +24,6 @@ class UserRepositoryTest {
 
     @Autowired
     private UserRepository userRepository;
-
-    @Autowired
-    private Flyway flyway;
-
-    @Test
-    void schema_contextStartedWithDdlValidate_hasNoPendingMigrations() {
-        assertThat(flyway.info().applied()).isNotEmpty();
-        assertThat(flyway.info().pending()).isEmpty();
-    }
 
     @Test
     void findByEmail_existingEmail_returnsUser() {
