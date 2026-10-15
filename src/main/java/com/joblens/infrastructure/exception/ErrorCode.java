@@ -12,6 +12,8 @@ public enum ErrorCode {
     EMAIL_ALREADY_EXISTS(HttpStatus.CONFLICT, "This email is already registered"),
     REFRESH_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "The refresh token is invalid"),
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "User not found"),
+    INVALID_CURRENT_PASSWORD(HttpStatus.BAD_REQUEST, "The current password is incorrect"),
+    NEW_PASSWORD_SAME_AS_CURRENT(HttpStatus.BAD_REQUEST, "The new password must be different from the current one"),
     ACCESS_DENIED(HttpStatus.FORBIDDEN, "Access denied"),
     ACCESS_TOKEN_INVALID(HttpStatus.UNAUTHORIZED, "The access token is invalid or has expired"),
     INVALID_REQUEST_BODY(HttpStatus.BAD_REQUEST, "Malformed JSON in request body"),

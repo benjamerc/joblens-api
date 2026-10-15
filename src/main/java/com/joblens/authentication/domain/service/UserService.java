@@ -2,19 +2,39 @@ package com.joblens.authentication.domain.service;
 
 import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.authentication.domain.entity.User;
+import com.joblens.authentication.domain.exception.InvalidCurrentPasswordException;
+import com.joblens.authentication.domain.exception.NewPasswordSameAsCurrentException;
 import com.joblens.authentication.domain.exception.UserNotFoundException;
 import com.joblens.authentication.domain.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
 public class UserService {
 
     private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final RefreshTokenService refreshTokenService;
 
     public User getAccount(AuthenticatedUser authenticatedUser) {
         return userRepository.findById(authenticatedUser.id())
                 .orElseThrow(UserNotFoundException::new);
+    }
+
+    @Transactional
+    public void changePassword(AuthenticatedUser authenticatedUser, String currentPassword, String newPassword) {
+        User user = userRepository.findById(authenticatedUser.id())
+                .orElseThrow(UserNotFoundException::new);
+        if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
+            throw new InvalidCurrentPasswordException();
+        }
+        if (newPassword.equals(currentPassword)) {
+            throw new NewPasswordSameAsCurrentException();
+        }
+        user.changePasswordHash(passwordEncoder.encode(newPassword));
+        refreshTokenService.revokeAllForUser(user.getId());
     }
 }
