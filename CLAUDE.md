@@ -60,6 +60,7 @@ Relationships:
 - Each domain module has `api` / `domain` / `infrastructure` / `web` packages.
 - A module never imports another module's entities or repositories, only its `api`.
 - Global infrastructure lives in `infrastructure/{exception, security, config}`.
+- No `ON DELETE CASCADE`. Every module that owns data linked to a user exposes a `deleteAllForUser` through its `api`, and `UserService.deleteAccount` calls each one, in the same transaction, before deleting the user.
 
 ## Code conventions
 
