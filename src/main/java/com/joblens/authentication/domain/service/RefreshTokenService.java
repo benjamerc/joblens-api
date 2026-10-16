@@ -81,6 +81,11 @@ public class RefreshTokenService {
         refreshTokenRepository.revokeAllByUserId(userId, Instant.now(clock));
     }
 
+    @Transactional
+    public void deleteAllForUser(Long userId) {
+        refreshTokenRepository.deleteAllByUserId(userId);
+    }
+
     private static String generateRawToken() {
         byte[] bytes = new byte[32];
         RANDOM.nextBytes(bytes);

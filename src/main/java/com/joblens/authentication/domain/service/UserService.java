@@ -37,4 +37,19 @@ public class UserService {
         user.changePasswordHash(passwordEncoder.encode(newPassword));
         refreshTokenService.revokeAllForUser(user.getId());
     }
+
+    @Transactional
+    public void deleteAccount(AuthenticatedUser authenticatedUser, String password) {
+        User user = userRepository.findById(authenticatedUser.id())
+                .orElseThrow(UserNotFoundException::new);
+        if (!passwordEncoder.matches(password, user.getPasswordHash())) {
+            throw new InvalidCurrentPasswordException();
+        }
+        // TODO: once the cv and search_process modules exist, each one must expose a
+        //  deleteAllForUser through its api (an interface implemented by its service),
+        //  called from here before the user is deleted.
+        //  No ON DELETE CASCADE: every module deletes its own data manually.
+        refreshTokenService.deleteAllForUser(user.getId());
+        userRepository.delete(user);
+    }
 }
