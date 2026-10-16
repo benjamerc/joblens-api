@@ -6,6 +6,7 @@ import com.joblens.authentication.domain.exception.InvalidCurrentPasswordExcepti
 import com.joblens.authentication.domain.exception.NewPasswordSameAsCurrentException;
 import com.joblens.authentication.domain.exception.UserNotFoundException;
 import com.joblens.authentication.domain.repository.UserRepository;
+import com.joblens.authentication.web.dto.response.UserResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -19,9 +20,11 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final RefreshTokenService refreshTokenService;
 
-    public User getAccount(AuthenticatedUser authenticatedUser) {
-        return userRepository.findById(authenticatedUser.id())
+    @Transactional(readOnly = true)
+    public UserResponse getAccount(AuthenticatedUser authenticatedUser) {
+        User user = userRepository.findById(authenticatedUser.id())
                 .orElseThrow(UserNotFoundException::new);
+        return toResponse(user);
     }
 
     @Transactional
@@ -51,5 +54,9 @@ public class UserService {
         //  No ON DELETE CASCADE: every module deletes its own data manually.
         refreshTokenService.deleteAllForUser(user.getId());
         userRepository.delete(user);
+    }
+
+    private UserResponse toResponse(User user) {
+        return new UserResponse(user.getPublicId(), user.getEmail(), user.getCreatedAt(), user.getUpdatedAt());
     }
 }

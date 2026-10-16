@@ -1,7 +1,6 @@
 package com.joblens.authentication.web.controller;
 
 import com.joblens.authentication.domain.service.AuthService;
-import com.joblens.authentication.domain.service.AuthService.AuthTokens;
 import com.joblens.authentication.web.dto.request.LoginRequest;
 import com.joblens.authentication.web.dto.request.RefreshTokenRequest;
 import com.joblens.authentication.web.dto.request.RegisterRequest;
@@ -30,21 +29,17 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
-        return ResponseEntity.ok(toResponse(authService.login(request.email(), request.password())));
+        return ResponseEntity.ok(authService.login(request.email(), request.password()));
     }
 
     @PostMapping("/refresh")
     public ResponseEntity<AuthResponse> refresh(@Valid @RequestBody RefreshTokenRequest request) {
-        return ResponseEntity.ok(toResponse(authService.refresh(request.refreshToken())));
+        return ResponseEntity.ok(authService.refresh(request.refreshToken()));
     }
 
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(@Valid @RequestBody RefreshTokenRequest request) {
         authService.logout(request.refreshToken());
         return ResponseEntity.noContent().build();
-    }
-
-    private AuthResponse toResponse(AuthTokens tokens) {
-        return new AuthResponse(tokens.accessToken(), tokens.refreshToken(), tokens.expiresInSeconds());
     }
 }

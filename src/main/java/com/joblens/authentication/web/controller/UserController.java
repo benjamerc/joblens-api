@@ -1,7 +1,6 @@
 package com.joblens.authentication.web.controller;
 
 import com.joblens.authentication.api.AuthenticatedUser;
-import com.joblens.authentication.domain.entity.User;
 import com.joblens.authentication.domain.service.UserService;
 import com.joblens.authentication.web.dto.request.ChangePasswordRequest;
 import com.joblens.authentication.web.dto.request.DeleteAccountRequest;
@@ -26,7 +25,7 @@ public class UserController {
 
     @GetMapping("/me")
     public ResponseEntity<UserResponse> getAccount(@AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
-        return ResponseEntity.ok(toResponse(userService.getAccount(authenticatedUser)));
+        return ResponseEntity.ok(userService.getAccount(authenticatedUser));
     }
 
     @PutMapping("/me/password")
@@ -41,9 +40,5 @@ public class UserController {
                                               @Valid @RequestBody DeleteAccountRequest request) {
         userService.deleteAccount(authenticatedUser, request.password());
         return ResponseEntity.noContent().build();
-    }
-
-    private UserResponse toResponse(User user) {
-        return new UserResponse(user.getPublicId(), user.getEmail(), user.getCreatedAt(), user.getUpdatedAt());
     }
 }

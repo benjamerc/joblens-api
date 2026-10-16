@@ -7,6 +7,7 @@ import com.joblens.authentication.domain.exception.RefreshTokenExpiredException;
 import com.joblens.authentication.domain.exception.RefreshTokenNotFoundException;
 import com.joblens.authentication.domain.exception.RefreshTokenRevokedException;
 import com.joblens.authentication.domain.service.AuthService;
+import com.joblens.authentication.web.dto.response.AuthResponse;
 import com.joblens.infrastructure.config.ClockConfig;
 import com.joblens.infrastructure.exception.ErrorResponseFactory;
 import com.joblens.infrastructure.security.SecurityConfig;
@@ -45,8 +46,8 @@ class AuthControllerTest {
     private static final String REFRESH_JSON = """
             {"refreshToken": "old-refresh"}
             """;
-    private static final AuthService.AuthTokens TOKENS =
-            new AuthService.AuthTokens("access-token", "new-refresh", 900L);
+    private static final AuthResponse TOKENS =
+            new AuthResponse("access-token", "new-refresh", 900L);
 
     @Autowired
     private MockMvc mockMvc;

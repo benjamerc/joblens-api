@@ -5,6 +5,7 @@ import com.joblens.authentication.domain.exception.EmailAlreadyExistsException;
 import com.joblens.authentication.domain.exception.InvalidCredentialsException;
 import com.joblens.authentication.domain.repository.UserRepository;
 import com.joblens.authentication.infrastructure.security.JwtService;
+import com.joblens.authentication.web.dto.response.AuthResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -22,9 +23,6 @@ public class AuthService {
     private final JwtService jwtService;
     private final RefreshTokenService refreshTokenService;
 
-    public record AuthTokens(String accessToken, String refreshToken, long expiresInSeconds) {
-    }
-
     @Transactional
     public void register(String email, String rawPassword) {
         String normalizedEmail = normalize(email);
@@ -39,16 +37,16 @@ public class AuthService {
         }
     }
 
-    public AuthTokens login(String email, String rawPassword) {
+    public AuthResponse login(String email, String rawPassword) {
         User user = userRepository.findByEmail(normalize(email))
                 .filter(u -> passwordEncoder.matches(rawPassword, u.getPasswordHash()))
                 .orElseThrow(InvalidCredentialsException::new);
         return issueTokens(user);
     }
 
-    public AuthTokens refresh(String rawRefreshToken) {
+    public AuthResponse refresh(String rawRefreshToken) {
         RefreshTokenService.RotatedToken rotated = refreshTokenService.rotate(rawRefreshToken);
-        return new AuthTokens(
+        return new AuthResponse(
                 jwtService.generateAccessToken(rotated.user().getPublicId()),
                 rotated.rawToken(),
                 jwtService.accessTokenTtlSeconds());
@@ -58,8 +56,8 @@ public class AuthService {
         refreshTokenService.revoke(rawRefreshToken);
     }
 
-    private AuthTokens issueTokens(User user) {
-        return new AuthTokens(
+    private AuthResponse issueTokens(User user) {
+        return new AuthResponse(
                 jwtService.generateAccessToken(user.getPublicId()),
                 refreshTokenService.create(user),
                 jwtService.accessTokenTtlSeconds());

@@ -6,6 +6,7 @@ import com.joblens.authentication.domain.exception.InvalidCredentialsException;
 import com.joblens.authentication.domain.exception.RefreshTokenRevokedException;
 import com.joblens.authentication.domain.repository.UserRepository;
 import com.joblens.authentication.infrastructure.security.JwtService;
+import com.joblens.authentication.web.dto.response.AuthResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -105,9 +106,9 @@ class AuthServiceTest {
         when(refreshTokenService.create(user)).thenReturn("refresh-token");
         when(jwtService.accessTokenTtlSeconds()).thenReturn(TTL_SECONDS);
 
-        AuthService.AuthTokens tokens = authService.login(EMAIL, PASSWORD);
+        AuthResponse tokens = authService.login(EMAIL, PASSWORD);
 
-        assertThat(tokens).isEqualTo(new AuthService.AuthTokens("access-token", "refresh-token", TTL_SECONDS));
+        assertThat(tokens).isEqualTo(new AuthResponse("access-token", "refresh-token", TTL_SECONDS));
     }
 
     @Test
@@ -154,9 +155,9 @@ class AuthServiceTest {
         when(jwtService.generateAccessToken(user.getPublicId())).thenReturn("access-token");
         when(jwtService.accessTokenTtlSeconds()).thenReturn(TTL_SECONDS);
 
-        AuthService.AuthTokens tokens = authService.refresh("old-refresh");
+        AuthResponse tokens = authService.refresh("old-refresh");
 
-        assertThat(tokens).isEqualTo(new AuthService.AuthTokens("access-token", "new-refresh", TTL_SECONDS));
+        assertThat(tokens).isEqualTo(new AuthResponse("access-token", "new-refresh", TTL_SECONDS));
     }
 
     @Test
