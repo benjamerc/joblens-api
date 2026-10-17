@@ -1,0 +1,365 @@
+package com.joblens.authentication.web.controller;
+
+import com.joblens.authentication.api.AccessTokenAuthenticator;
+import com.joblens.authentication.api.AuthenticatedUser;
+import com.joblens.authentication.domain.exception.InvalidCurrentPasswordException;
+import com.joblens.authentication.domain.exception.NewPasswordSameAsCurrentException;
+import com.joblens.authentication.domain.exception.UserNotFoundException;
+import com.joblens.authentication.domain.service.UserService;
+import com.joblens.authentication.web.dto.response.UserResponse;
+import com.joblens.infrastructure.config.ClockConfig;
+import com.joblens.infrastructure.exception.ErrorResponseFactory;
+import com.joblens.infrastructure.security.SecurityConfig;
+import com.joblens.infrastructure.security.SecurityErrorHandler;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasItems;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(UserController.class)
+@Import({SecurityConfig.class, SecurityErrorHandler.class, ErrorResponseFactory.class, ClockConfig.class})
+class UserControllerTest {
+
+    private static final String ACCESS_TOKEN = "valid-access-token";
+    private static final UUID PUBLIC_ID = UUID.fromString("3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b");
+    private static final AuthenticatedUser AUTHENTICATED_USER = new AuthenticatedUser(42L, PUBLIC_ID);
+    private static final String EMAIL = "user@example.com";
+    private static final String PASSWORD = "secret-password";
+    private static final String NEW_PASSWORD = "new-secret-password";
+    private static final String CHANGE_PASSWORD_JSON = """
+            {"currentPassword": "secret-password", "newPassword": "new-secret-password"}
+            """;
+    private static final String DELETE_ACCOUNT_JSON = """
+            {"password": "secret-password"}
+            """;
+    private static final UserResponse USER_RESPONSE = new UserResponse(PUBLIC_ID, EMAIL,
+            Instant.parse("2026-01-15T10:00:00Z"), Instant.parse("2026-02-20T12:30:00Z"));
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @MockitoBean
+    private UserService userService;
+
+    @MockitoBean
+    private AccessTokenAuthenticator accessTokenAuthenticator;
+
+    @BeforeEach
+    void setUp() {
+        when(accessTokenAuthenticator.authenticate(ACCESS_TOKEN)).thenReturn(Optional.of(AUTHENTICATED_USER));
+    }
+
+    // getAccount
+
+    @Test
+    void getAccount_authenticated_returns200WithUser() throws Exception {
+        when(userService.getAccount(AUTHENTICATED_USER)).thenReturn(USER_RESPONSE);
+
+        mockMvc.perform(authenticated(get("/users/me")))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.publicId").value(PUBLIC_ID.toString()))
+                .andExpect(jsonPath("$.email").value(EMAIL))
+                .andExpect(jsonPath("$.createdAt").value("2026-01-15T10:00:00Z"))
+                .andExpect(jsonPath("$.updatedAt").value("2026-02-20T12:30:00Z"))
+                .andExpect(jsonPath("$.id").doesNotExist())
+                .andExpect(jsonPath("$.passwordHash").doesNotExist());
+    }
+
+    @Test
+    void getAccount_userNotFound_returns404UserNotFound() throws Exception {
+        when(userService.getAccount(AUTHENTICATED_USER)).thenThrow(new UserNotFoundException());
+
+        expectError(mockMvc.perform(authenticated(get("/users/me"))), 404, "USER_NOT_FOUND",
+                "User not found", "/users/me");
+    }
+
+    @Test
+    void getAccount_missingToken_returns401AccessTokenInvalid() throws Exception {
+        expectUnauthorized(mockMvc.perform(get("/users/me")), "/users/me");
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void getAccount_invalidToken_returns401AccessTokenInvalid() throws Exception {
+        when(accessTokenAuthenticator.authenticate("invalid-token")).thenReturn(Optional.empty());
+
+        expectUnauthorized(mockMvc.perform(get("/users/me")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer invalid-token")), "/users/me");
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void getAccount_nonBearerAuthorizationHeader_returns401AccessTokenInvalid() throws Exception {
+        expectUnauthorized(mockMvc.perform(get("/users/me")
+                .header(HttpHeaders.AUTHORIZATION, "Basic dXNlcjpwYXNz")), "/users/me");
+
+        verifyNoInteractions(userService);
+    }
+
+    // changePassword
+
+    @Test
+    void changePassword_validRequest_returns204AndChangesPassword() throws Exception {
+        putJson("/users/me/password", CHANGE_PASSWORD_JSON)
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        verify(userService).changePassword(AUTHENTICATED_USER, PASSWORD, NEW_PASSWORD);
+    }
+
+    @Test
+    void changePassword_wrongCurrentPassword_returns400InvalidCurrentPassword() throws Exception {
+        doThrow(new InvalidCurrentPasswordException()).when(userService)
+                .changePassword(AUTHENTICATED_USER, PASSWORD, NEW_PASSWORD);
+
+        expectError(putJson("/users/me/password", CHANGE_PASSWORD_JSON), 400, "INVALID_CURRENT_PASSWORD",
+                "The current password is incorrect", "/users/me/password");
+    }
+
+    @Test
+    void changePassword_newPasswordSameAsCurrent_returns400NewPasswordSameAsCurrent() throws Exception {
+        doThrow(new NewPasswordSameAsCurrentException()).when(userService)
+                .changePassword(AUTHENTICATED_USER, PASSWORD, PASSWORD);
+
+        expectError(putJson("/users/me/password", """
+                {"currentPassword": "secret-password", "newPassword": "secret-password"}
+                """), 400, "NEW_PASSWORD_SAME_AS_CURRENT",
+                "The new password must be different from the current one", "/users/me/password");
+    }
+
+    @Test
+    void changePassword_userNotFound_returns404UserNotFound() throws Exception {
+        doThrow(new UserNotFoundException()).when(userService)
+                .changePassword(AUTHENTICATED_USER, PASSWORD, NEW_PASSWORD);
+
+        expectError(putJson("/users/me/password", CHANGE_PASSWORD_JSON), 404, "USER_NOT_FOUND",
+                "User not found", "/users/me/password");
+    }
+
+    @Test
+    void changePassword_newPasswordShorterThan8_returns400WithNewPasswordFieldError() throws Exception {
+        expectValidationError(putJson("/users/me/password", """
+                {"currentPassword": "secret-password", "newPassword": "1234567"}
+                """), "/users/me/password")
+                .andExpect(jsonPath("$.details[*].field", hasItem("newPassword")));
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void changePassword_newPasswordLongerThan72_returns400WithNewPasswordFieldError() throws Exception {
+        expectValidationError(putJson("/users/me/password", """
+                {"currentPassword": "secret-password", "newPassword": "%s"}
+                """.formatted("a".repeat(73))), "/users/me/password")
+                .andExpect(jsonPath("$.details[*].field", hasItem("newPassword")));
+
+        verifyNoInteractions(userService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {8, 72})
+    void changePassword_newPasswordAtLengthBoundary_returns204(int length) throws Exception {
+        String newPassword = "a".repeat(length);
+
+        putJson("/users/me/password", """
+                {"currentPassword": "secret-password", "newPassword": "%s"}
+                """.formatted(newPassword))
+                .andExpect(status().isNoContent());
+
+        verify(userService).changePassword(AUTHENTICATED_USER, PASSWORD, newPassword);
+    }
+
+    @Test
+    void changePassword_shortCurrentPassword_doesNotApplyMinSizeConstraint() throws Exception {
+        putJson("/users/me/password", """
+                {"currentPassword": "short", "newPassword": "new-secret-password"}
+                """)
+                .andExpect(status().isNoContent());
+
+        verify(userService).changePassword(AUTHENTICATED_USER, "short", NEW_PASSWORD);
+    }
+
+    @Test
+    void changePassword_currentPasswordLongerThan72_returns400WithCurrentPasswordFieldError() throws Exception {
+        expectValidationError(putJson("/users/me/password", """
+                {"currentPassword": "%s", "newPassword": "new-secret-password"}
+                """.formatted("a".repeat(73))), "/users/me/password")
+                .andExpect(jsonPath("$.details[*].field", hasItem("currentPassword")));
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void changePassword_blankFields_returns400WithBothFieldErrors() throws Exception {
+        expectValidationError(putJson("/users/me/password", """
+                {"currentPassword": " ", "newPassword": " "}
+                """), "/users/me/password")
+                .andExpect(jsonPath("$.details[*].field", hasItems("currentPassword", "newPassword")));
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void changePassword_missingFields_returns400WithBothFieldErrors() throws Exception {
+        expectValidationError(putJson("/users/me/password", "{}"), "/users/me/password")
+                .andExpect(jsonPath("$.details[*].field", hasItems("currentPassword", "newPassword")));
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void changePassword_malformedJson_returns400InvalidRequestBody() throws Exception {
+        expectError(putJson("/users/me/password", "{\"currentPassword\": "), 400, "INVALID_REQUEST_BODY",
+                "Malformed JSON in request body", "/users/me/password")
+                .andExpect(jsonPath("$.details").doesNotExist());
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void changePassword_missingToken_returns401AccessTokenInvalid() throws Exception {
+        expectUnauthorized(mockMvc.perform(put("/users/me/password")
+                .contentType(MediaType.APPLICATION_JSON).content(CHANGE_PASSWORD_JSON)), "/users/me/password");
+
+        verifyNoInteractions(userService);
+    }
+
+    // deleteAccount
+
+    @Test
+    void deleteAccount_validRequest_returns204AndDeletesAccount() throws Exception {
+        deleteJson("/users/me", DELETE_ACCOUNT_JSON)
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        verify(userService).deleteAccount(AUTHENTICATED_USER, PASSWORD);
+    }
+
+    @Test
+    void deleteAccount_wrongPassword_returns400InvalidCurrentPassword() throws Exception {
+        doThrow(new InvalidCurrentPasswordException()).when(userService)
+                .deleteAccount(AUTHENTICATED_USER, PASSWORD);
+
+        expectError(deleteJson("/users/me", DELETE_ACCOUNT_JSON), 400, "INVALID_CURRENT_PASSWORD",
+                "The current password is incorrect", "/users/me");
+    }
+
+    @Test
+    void deleteAccount_userNotFound_returns404UserNotFound() throws Exception {
+        doThrow(new UserNotFoundException()).when(userService).deleteAccount(AUTHENTICATED_USER, PASSWORD);
+
+        expectError(deleteJson("/users/me", DELETE_ACCOUNT_JSON), 404, "USER_NOT_FOUND",
+                "User not found", "/users/me");
+    }
+
+    @Test
+    void deleteAccount_blankPassword_returns400WithPasswordFieldError() throws Exception {
+        expectValidationError(deleteJson("/users/me", """
+                {"password": ""}
+                """), "/users/me")
+                .andExpect(jsonPath("$.details[*].field", hasItem("password")));
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void deleteAccount_missingPassword_returns400WithPasswordFieldError() throws Exception {
+        expectValidationError(deleteJson("/users/me", "{}"), "/users/me")
+                .andExpect(jsonPath("$.details[*].field", hasItem("password")));
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void deleteAccount_passwordLongerThan72_returns400WithPasswordFieldError() throws Exception {
+        expectValidationError(deleteJson("/users/me", """
+                {"password": "%s"}
+                """.formatted("a".repeat(73))), "/users/me")
+                .andExpect(jsonPath("$.details[*].field", hasItem("password")));
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void deleteAccount_malformedJson_returns400InvalidRequestBody() throws Exception {
+        expectError(deleteJson("/users/me", "not json"), 400, "INVALID_REQUEST_BODY",
+                "Malformed JSON in request body", "/users/me");
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void deleteAccount_emptyBody_returns400InvalidRequestBody() throws Exception {
+        expectError(deleteJson("/users/me", ""), 400, "INVALID_REQUEST_BODY",
+                "Malformed JSON in request body", "/users/me");
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void deleteAccount_missingToken_returns401AccessTokenInvalid() throws Exception {
+        expectUnauthorized(mockMvc.perform(delete("/users/me")
+                .contentType(MediaType.APPLICATION_JSON).content(DELETE_ACCOUNT_JSON)), "/users/me");
+
+        verifyNoInteractions(userService);
+    }
+
+    private MockHttpServletRequestBuilder authenticated(MockHttpServletRequestBuilder request) {
+        return request.header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN);
+    }
+
+    private ResultActions putJson(String path, String body) throws Exception {
+        return mockMvc.perform(authenticated(put(path)).contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private ResultActions deleteJson(String path, String body) throws Exception {
+        return mockMvc.perform(authenticated(delete(path)).contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private void expectUnauthorized(ResultActions result, String path) throws Exception {
+        expectError(result, 401, "ACCESS_TOKEN_INVALID", "The access token is invalid or has expired", path);
+    }
+
+    private ResultActions expectValidationError(ResultActions result, String path) throws Exception {
+        return expectError(result, 400, "VALIDATION_ERROR", "Validation failed for the request", path);
+    }
+
+    private ResultActions expectError(ResultActions result, int status, String code, String message,
+                                      String path) throws Exception {
+        return result
+                .andExpect(status().is(status))
+                .andExpect(jsonPath("$.code").value(code))
+                .andExpect(jsonPath("$.message").value(message))
+                .andExpect(jsonPath("$.path").value(path))
+                .andExpect(jsonPath("$.timestamp").exists());
+    }
+}
