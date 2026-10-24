@@ -1,6 +1,7 @@
 package com.joblens.cv.domain.service;
 
 import com.joblens.authentication.api.AuthenticatedUser;
+import com.joblens.cv.api.CvApi;
 import com.joblens.cv.domain.entity.Cv;
 import com.joblens.cv.domain.exception.CvLimitExceededException;
 import com.joblens.cv.domain.exception.CvNotFoundException;
@@ -12,6 +13,9 @@ import com.joblens.cv.web.dto.response.CvResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
@@ -23,7 +27,7 @@ import java.util.UUID;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class CvService {
+public class CvService implements CvApi {
 
     private final CvFileValidator cvFileValidator;
     private final PdfTextExtractor pdfTextExtractor;
@@ -75,6 +79,34 @@ public class CvService {
                 .orElseThrow(CvNotFoundException::new);
         InputStream content = fileStorage.load(cv.getStorageKey());
         return new CvFile(cv.getFileName(), content);
+    }
+
+    @Override
+    @Transactional
+    public void deleteAllForUser(Long userId) {
+        List<String> storageKeys = cvRepository.findStorageKeysByUserId(userId);
+        if (storageKeys.isEmpty()) {
+            return;
+        }
+        cvRepository.deleteAllByUserId(userId);
+
+        // Files are deleted only after the (caller's) transaction commits: on rollback the rows
+        // stay and still point to existing files. A failed delete leaves an orphan file, never
+        // a row pointing to a missing file.
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                storageKeys.forEach(storageKey -> deleteStoredFile(userId, storageKey));
+            }
+        });
+    }
+
+    private void deleteStoredFile(Long userId, String storageKey) {
+        try {
+            fileStorage.delete(storageKey);
+        } catch (RuntimeException e) {
+            log.warn("Could not delete stored file {} of user {} after deleting its cv", storageKey, userId, e);
+        }
     }
 
     private CvResponse toResponse(Cv cv) {

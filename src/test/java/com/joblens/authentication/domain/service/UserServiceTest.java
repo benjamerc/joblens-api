@@ -7,9 +7,11 @@ import com.joblens.authentication.domain.exception.NewPasswordSameAsCurrentExcep
 import com.joblens.authentication.domain.exception.UserNotFoundException;
 import com.joblens.authentication.domain.repository.UserRepository;
 import com.joblens.authentication.web.dto.response.UserResponse;
+import com.joblens.cv.api.CvApi;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -24,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -48,6 +51,9 @@ class UserServiceTest {
 
     @Mock
     private RefreshTokenService refreshTokenService;
+
+    @Mock
+    private CvApi cvApi;
 
     @InjectMocks
     private UserService userService;
@@ -172,14 +178,16 @@ class UserServiceTest {
     // deleteAccount
 
     @Test
-    void deleteAccount_correctPassword_deletesRefreshTokensAndUser() {
+    void deleteAccount_correctPassword_deletesRefreshTokensCvsAndThenUser() {
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
         when(passwordEncoder.matches(PASSWORD, PASSWORD_HASH)).thenReturn(true);
 
         userService.deleteAccount(authenticatedUser, PASSWORD);
 
-        verify(refreshTokenService).deleteAllForUser(USER_ID);
-        verify(userRepository).delete(user);
+        InOrder inOrder = inOrder(refreshTokenService, cvApi, userRepository);
+        inOrder.verify(refreshTokenService).deleteAllForUser(USER_ID);
+        inOrder.verify(cvApi).deleteAllForUser(USER_ID);
+        inOrder.verify(userRepository).delete(user);
     }
 
     @Test
@@ -189,6 +197,7 @@ class UserServiceTest {
         assertThatThrownBy(() -> userService.deleteAccount(authenticatedUser, PASSWORD))
                 .isInstanceOf(UserNotFoundException.class);
         verify(refreshTokenService, never()).deleteAllForUser(anyLong());
+        verify(cvApi, never()).deleteAllForUser(anyLong());
         verify(userRepository, never()).delete(any());
     }
 
@@ -209,6 +218,7 @@ class UserServiceTest {
         assertThatThrownBy(() -> userService.deleteAccount(authenticatedUser, "wrong-password"))
                 .isInstanceOf(InvalidCurrentPasswordException.class);
         verify(refreshTokenService, never()).deleteAllForUser(anyLong());
+        verify(cvApi, never()).deleteAllForUser(anyLong());
         verify(userRepository, never()).delete(any());
     }
 }
