@@ -28,6 +28,8 @@ public enum ErrorCode {
     CV_FILE_NAME_INVALID(HttpStatus.BAD_REQUEST, "The CV file name is invalid"),
     CV_FILE_PAGE_COUNT_EXCEEDED(HttpStatus.BAD_REQUEST, "The CV file exceeds the maximum allowed number of pages"),
     CV_FILE_TEXT_LENGTH_EXCEEDED(HttpStatus.BAD_REQUEST, "The text of the CV file exceeds the maximum allowed length"),
+    CV_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "You have reached the maximum number of CVs allowed"),
+    CV_NOT_FOUND(HttpStatus.NOT_FOUND, "CV not found"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error. Please try again later");
 
     private final HttpStatus status;
