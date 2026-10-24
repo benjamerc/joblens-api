@@ -20,6 +20,14 @@ public enum ErrorCode {
     MISSING_REQUEST_PARAMETER(HttpStatus.BAD_REQUEST, "Missing required request parameter"),
     INVALID_REQUEST_PARAMETER(HttpStatus.BAD_REQUEST, "Invalid request parameter value"),
     VALIDATION_ERROR(HttpStatus.BAD_REQUEST, "Validation failed for the request"),
+    CV_FILE_EMPTY(HttpStatus.BAD_REQUEST, "The CV file is empty"),
+    CV_FILE_SIZE_EXCEEDED(HttpStatus.CONTENT_TOO_LARGE, "The CV file exceeds the maximum allowed size"),
+    CV_FILE_INVALID_FORMAT(HttpStatus.BAD_REQUEST, "The CV file must be a valid PDF"),
+    CV_FILE_ENCRYPTED(HttpStatus.BAD_REQUEST, "The CV file is password-protected and cannot be read"),
+    CV_FILE_WITHOUT_TEXT(HttpStatus.BAD_REQUEST, "The CV file contains no extractable text"),
+    CV_FILE_NAME_INVALID(HttpStatus.BAD_REQUEST, "The CV file name is invalid"),
+    CV_FILE_PAGE_COUNT_EXCEEDED(HttpStatus.BAD_REQUEST, "The CV file exceeds the maximum allowed number of pages"),
+    CV_FILE_TEXT_LENGTH_EXCEEDED(HttpStatus.BAD_REQUEST, "The text of the CV file exceeds the maximum allowed length"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error. Please try again later");
 
     private final HttpStatus status;
