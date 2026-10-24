@@ -26,7 +26,7 @@ CREATE TABLE cv (
     public_id UUID UNIQUE NOT NULL,
     file_name VARCHAR(255) NOT NULL,
     content TEXT NOT NULL,
-    file_url VARCHAR(500) NOT NULL,
+    storage_key VARCHAR(500) UNIQUE NOT NULL,
     user_account_id BIGINT NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL,
     CONSTRAINT fk_cv_user_account
