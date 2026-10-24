@@ -34,3 +34,6 @@ build/
 
 ### Environment ###
 .env
+
+### Local file storage ###
+data/
