@@ -15,6 +15,11 @@ spring:
       ddl-auto: validate
     open-in-view: false
 
+  servlet:
+    multipart:
+      max-file-size: 3MB
+      max-request-size: 4MB
+
   web:
     locale: en
     locale-resolver: fixed
@@ -27,3 +32,10 @@ app:
       access-token-ttl: 15m
   auth:
     refresh-token-ttl: 7d
+  cv:
+    max-file-size: 3MB
+    max-pages: 10
+    max-text-length: 20000
+    max-per-user: 10
+    storage:
+      base-path: ./data/cvs
