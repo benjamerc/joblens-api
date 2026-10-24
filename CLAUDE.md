@@ -68,7 +68,7 @@ Relationships:
 
 ## Tests
 
-- JUnit 5 + Mockito + AssertJ. Test names follow `method_condition_expectedResult`.
+- JUnit 6 + Mockito + AssertJ. Test names follow `method_condition_expectedResult`.
 - Unit tests run without Spring; web slices use `@WebMvcTest`; integration tests use Testcontainers (Postgres 18, `@ServiceConnection`) and the `test` profile.
 - Run with `./mvnw -q test` (requires Docker).
 
