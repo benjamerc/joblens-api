@@ -37,6 +37,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayInputStream;
@@ -49,6 +50,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
@@ -108,21 +110,30 @@ class CvControllerTest {
         assertThat(file.getValue().getBytes()).isEqualTo(BYTES);
     }
 
-    // Spring resolves this itself (the handler rethrows ErrorResponse exceptions), so there is no ApiError body.
     @Test
-    void upload_missingFilePart_returns400() throws Exception {
-        mockMvc.perform(authenticated(multipart("/cvs")))
-                .andExpect(status().isBadRequest());
+    void upload_missingFilePart_returns400MissingRequestPart() throws Exception {
+        expectError(mockMvc.perform(authenticated(multipart("/cvs"))),
+                400, "MISSING_REQUEST_PART", "Missing required request part", "/cvs");
 
         verifyNoInteractions(cvService);
     }
 
     @Test
-    void upload_nonMultipartRequest_returns415() throws Exception {
-        mockMvc.perform(authenticated(post("/cvs")).contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isUnsupportedMediaType());
+    void upload_nonMultipartRequest_returns415UnsupportedMediaType() throws Exception {
+        expectError(mockMvc.perform(authenticated(post("/cvs")).contentType(MediaType.APPLICATION_JSON).content("{}")),
+                415, "UNSUPPORTED_MEDIA_TYPE", "Content type not supported", "/cvs")
+                .andExpect(header().string(HttpHeaders.ACCEPT, containsString(MediaType.MULTIPART_FORM_DATA_VALUE)));
 
         verifyNoInteractions(cvService);
+    }
+
+    // MockMvc doesn't enforce the multipart limits, so the exception Spring throws while parsing is simulated here.
+    @Test
+    void upload_maxUploadSizeExceeded_returns413CvFileSizeExceeded() throws Exception {
+        when(cvService.upload(eq(AUTHENTICATED_USER), any()))
+                .thenThrow(new MaxUploadSizeExceededException(4 * 1024 * 1024));
+
+        expectError(upload(), 413, "CV_FILE_SIZE_EXCEEDED", "The CV file exceeds the maximum allowed size", "/cvs");
     }
 
     @Test

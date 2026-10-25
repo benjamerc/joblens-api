@@ -19,6 +19,8 @@ public enum ErrorCode {
     INVALID_REQUEST_BODY(HttpStatus.BAD_REQUEST, "Malformed JSON in request body"),
     MISSING_REQUEST_PARAMETER(HttpStatus.BAD_REQUEST, "Missing required request parameter"),
     INVALID_REQUEST_PARAMETER(HttpStatus.BAD_REQUEST, "Invalid request parameter value"),
+    MISSING_REQUEST_PART(HttpStatus.BAD_REQUEST, "Missing required request part"),
+    UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Content type not supported"),
     VALIDATION_ERROR(HttpStatus.BAD_REQUEST, "Validation failed for the request"),
     CV_FILE_EMPTY(HttpStatus.BAD_REQUEST, "The CV file is empty"),
     CV_FILE_SIZE_EXCEEDED(HttpStatus.CONTENT_TOO_LARGE, "The CV file exceeds the maximum allowed size"),
