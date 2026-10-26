@@ -2,12 +2,14 @@ package com.joblens.searchprocess.domain.service;
 
 import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.searchprocess.domain.entity.SearchProcess;
+import com.joblens.searchprocess.domain.exception.SearchProcessNotFoundException;
 import com.joblens.searchprocess.domain.repository.SearchProcessRepository;
 import com.joblens.searchprocess.web.dto.response.SearchProcessResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -25,6 +27,12 @@ public class SearchProcessService {
         return searchProcessRepository.findByUserIdOrderByCreatedAtDesc(authenticatedUser.id()).stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    public SearchProcessResponse get(AuthenticatedUser authenticatedUser, UUID publicId) {
+        SearchProcess searchProcess = searchProcessRepository.findByPublicIdAndUserId(publicId, authenticatedUser.id())
+                .orElseThrow(SearchProcessNotFoundException::new);
+        return toResponse(searchProcess);
     }
 
     private String normalizeDescription(String description) {

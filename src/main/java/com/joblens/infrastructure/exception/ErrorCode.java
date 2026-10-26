@@ -32,6 +32,7 @@ public enum ErrorCode {
     CV_FILE_TEXT_LENGTH_EXCEEDED(HttpStatus.BAD_REQUEST, "The text of the CV file exceeds the maximum allowed length"),
     CV_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "You have reached the maximum number of CVs allowed"),
     CV_NOT_FOUND(HttpStatus.NOT_FOUND, "CV not found"),
+    SEARCH_PROCESS_NOT_FOUND(HttpStatus.NOT_FOUND, "Search process not found"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error. Please try again later");
 
     private final HttpStatus status;

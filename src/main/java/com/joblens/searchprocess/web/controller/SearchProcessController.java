@@ -10,12 +10,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/search-processes")
@@ -34,5 +36,11 @@ public class SearchProcessController {
     @GetMapping
     public ResponseEntity<List<SearchProcessResponse>> list(@AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
         return ResponseEntity.ok(searchProcessService.list(authenticatedUser));
+    }
+
+    @GetMapping("/{publicId}")
+    public ResponseEntity<SearchProcessResponse> get(@AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+                                                     @PathVariable UUID publicId) {
+        return ResponseEntity.ok(searchProcessService.get(authenticatedUser, publicId));
     }
 }
