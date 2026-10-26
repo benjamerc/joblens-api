@@ -17,7 +17,7 @@ public class SearchProcessService {
 
     public SearchProcessResponse create(AuthenticatedUser authenticatedUser, String name, String description) {
         SearchProcess savedSearchProcess = searchProcessRepository.save(
-                new SearchProcess(authenticatedUser.id(), name, description));
+                new SearchProcess(authenticatedUser.id(), name.trim(), normalizeDescription(description)));
         return toResponse(savedSearchProcess);
     }
 
@@ -25,6 +25,14 @@ public class SearchProcessService {
         return searchProcessRepository.findByUserIdOrderByCreatedAtDesc(authenticatedUser.id()).stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    private String normalizeDescription(String description) {
+        if (description == null) {
+            return null;
+        }
+        String trimmed = description.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     private SearchProcessResponse toResponse(SearchProcess searchProcess) {

@@ -8,6 +8,9 @@ import com.joblens.searchprocess.web.dto.response.SearchProcessResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -56,6 +59,38 @@ class SearchProcessServiceTest {
         assertThat(response.name()).isEqualTo(NAME);
         assertThat(response.description()).isEqualTo(DESCRIPTION);
         assertThat(response.status()).isEqualTo(SearchProcessStatus.ACTIVE);
+    }
+
+    @Test
+    void create_nameWithSurroundingSpaces_savesTrimmedName() {
+        when(searchProcessRepository.save(any(SearchProcess.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        searchProcessService.create(AUTHENTICATED_USER, "  Backend jobs  ", DESCRIPTION);
+
+        assertThat(captureSavedSearchProcess().getName()).isEqualTo("Backend jobs");
+    }
+
+    @Test
+    void create_descriptionWithSurroundingSpaces_savesTrimmedDescription() {
+        when(searchProcessRepository.save(any(SearchProcess.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        searchProcessService.create(AUTHENTICATED_USER, NAME, "  text  ");
+
+        assertThat(captureSavedSearchProcess().getDescription()).isEqualTo("text");
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "   "})
+    void create_nullOrBlankDescription_savesNullDescription(String description) {
+        when(searchProcessRepository.save(any(SearchProcess.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        searchProcessService.create(AUTHENTICATED_USER, NAME, description);
+
+        assertThat(captureSavedSearchProcess().getDescription()).isNull();
     }
 
     // list
