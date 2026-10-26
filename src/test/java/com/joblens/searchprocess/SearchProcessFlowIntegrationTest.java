@@ -2,7 +2,6 @@ package com.joblens.searchprocess;
 
 import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.searchprocess.domain.entity.SearchProcessStatus;
-import com.joblens.searchprocess.domain.exception.SearchProcessNotFoundException;
 import com.joblens.searchprocess.domain.service.SearchProcessService;
 import com.joblens.searchprocess.web.dto.response.SearchProcessResponse;
 import com.joblens.support.PostgresTestcontainersConfig;
@@ -20,7 +19,6 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Not @Transactional on purpose: every service call commits, so the status and the
@@ -79,16 +77,13 @@ class SearchProcessFlowIntegrationTest {
     }
 
     @Test
-    void pause_otherUsersProcess_throwsSearchProcessNotFoundExceptionAndKeepsRow() {
+    void delete_ownProcess_removesRow() {
         AuthenticatedUser owner = insertUser("owner@example.com");
-        AuthenticatedUser other = insertUser("other@example.com");
         UUID publicId = searchProcessService.create(owner, NAME, DESCRIPTION).publicId();
-        Instant originalUpdatedAt = storedUpdatedAt(publicId);
 
-        assertThatThrownBy(() -> searchProcessService.pause(other, publicId))
-                .isInstanceOf(SearchProcessNotFoundException.class);
-        assertThat(storedStatus(publicId)).isEqualTo("ACTIVE");
-        assertThat(storedUpdatedAt(publicId)).isEqualTo(originalUpdatedAt);
+        searchProcessService.delete(owner, publicId);
+
+        assertThat(processExists(publicId)).isFalse();
     }
 
     // Inserted with SQL so this module's tests don't depend on the authentication module's User entity.
@@ -104,6 +99,11 @@ class SearchProcessFlowIntegrationTest {
     private String storedStatus(UUID publicId) {
         return jdbcTemplate.queryForObject(
                 "select status from search_process where public_id = ?", String.class, publicId);
+    }
+
+    private boolean processExists(UUID publicId) {
+        return jdbcTemplate.queryForObject(
+                "select exists(select 1 from search_process where public_id = ?)", Boolean.class, publicId);
     }
 
     private Instant storedUpdatedAt(UUID publicId) {

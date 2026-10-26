@@ -30,9 +30,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.hasItem;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -322,6 +324,42 @@ class SearchProcessControllerTest {
     void resume_missingToken_returns401AccessTokenInvalid() throws Exception {
         expectUnauthorized(mockMvc.perform(post("/search-processes/" + SEARCH_PROCESS_ID + "/resume")),
                 "/search-processes/" + SEARCH_PROCESS_ID + "/resume");
+
+        verifyNoInteractions(searchProcessService);
+    }
+
+    // delete
+
+    @Test
+    void delete_ownProcess_returns204AndPassesUserAndPublicId() throws Exception {
+        mockMvc.perform(authenticated(delete("/search-processes/" + SEARCH_PROCESS_ID)))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        verify(searchProcessService).delete(AUTHENTICATED_USER, SEARCH_PROCESS_ID);
+    }
+
+    @Test
+    void delete_invalidPublicId_returns400InvalidRequestParameter() throws Exception {
+        expectError(mockMvc.perform(authenticated(delete("/search-processes/not-a-uuid"))), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", "/search-processes/not-a-uuid");
+
+        verifyNoInteractions(searchProcessService);
+    }
+
+    @Test
+    void delete_processNotFound_returns404SearchProcessNotFound() throws Exception {
+        doThrow(new SearchProcessNotFoundException()).when(searchProcessService)
+                .delete(AUTHENTICATED_USER, SEARCH_PROCESS_ID);
+
+        expectError(mockMvc.perform(authenticated(delete("/search-processes/" + SEARCH_PROCESS_ID))), 404,
+                "SEARCH_PROCESS_NOT_FOUND", "Search process not found", "/search-processes/" + SEARCH_PROCESS_ID);
+    }
+
+    @Test
+    void delete_missingToken_returns401AccessTokenInvalid() throws Exception {
+        expectUnauthorized(mockMvc.perform(delete("/search-processes/" + SEARCH_PROCESS_ID)),
+                "/search-processes/" + SEARCH_PROCESS_ID);
 
         verifyNoInteractions(searchProcessService);
     }

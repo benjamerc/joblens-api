@@ -235,6 +235,31 @@ class SearchProcessServiceTest {
         verify(searchProcessRepository, never()).flush();
     }
 
+    // delete
+
+    @Test
+    void delete_ownProcess_deletesProcess() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+
+        searchProcessService.delete(AUTHENTICATED_USER, searchProcess.getPublicId());
+
+        verify(searchProcessRepository).findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID);
+        verify(searchProcessRepository).delete(searchProcess);
+    }
+
+    // Also covers another user's process: the lookup is scoped to the authenticated user's id.
+    @Test
+    void delete_processNotFoundForUser_throwsSearchProcessNotFoundException() {
+        UUID publicId = UUID.randomUUID();
+        when(searchProcessRepository.findByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> searchProcessService.delete(AUTHENTICATED_USER, publicId))
+                .isInstanceOf(SearchProcessNotFoundException.class);
+        verify(searchProcessRepository, never()).delete(any());
+    }
+
     private SearchProcess captureSavedSearchProcess() {
         ArgumentCaptor<SearchProcess> captor = ArgumentCaptor.forClass(SearchProcess.class);
         verify(searchProcessRepository).save(captor.capture());
