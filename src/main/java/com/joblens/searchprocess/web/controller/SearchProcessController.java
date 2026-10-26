@@ -1,0 +1,38 @@
+package com.joblens.searchprocess.web.controller;
+
+import com.joblens.authentication.api.AuthenticatedUser;
+import com.joblens.searchprocess.domain.service.SearchProcessService;
+import com.joblens.searchprocess.web.dto.request.CreateSearchProcessRequest;
+import com.joblens.searchprocess.web.dto.response.SearchProcessResponse;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/search-processes")
+@RequiredArgsConstructor
+public class SearchProcessController {
+
+    private final SearchProcessService searchProcessService;
+
+    @PostMapping
+    public ResponseEntity<SearchProcessResponse> create(@AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+                                                        @Valid @RequestBody CreateSearchProcessRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(searchProcessService.create(authenticatedUser, request.name(), request.description()));
+    }
+
+    @GetMapping
+    public ResponseEntity<List<SearchProcessResponse>> list(@AuthenticationPrincipal AuthenticatedUser authenticatedUser) {
+        return ResponseEntity.ok(searchProcessService.list(authenticatedUser));
+    }
+}
