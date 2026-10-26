@@ -3,6 +3,7 @@ package com.joblens.searchprocess.domain.service;
 import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.searchprocess.domain.entity.SearchProcess;
 import com.joblens.searchprocess.domain.entity.SearchProcessStatus;
+import com.joblens.searchprocess.domain.exception.SearchProcessNotFoundException;
 import com.joblens.searchprocess.domain.repository.SearchProcessRepository;
 import com.joblens.searchprocess.web.dto.response.SearchProcessResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,11 +15,15 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -30,6 +35,8 @@ class SearchProcessServiceTest {
     private static final AuthenticatedUser AUTHENTICATED_USER = new AuthenticatedUser(USER_ID, UUID.randomUUID());
     private static final String NAME = "Backend jobs";
     private static final String DESCRIPTION = "Java backend roles in Madrid";
+    private static final Instant CREATED_AT = Instant.parse("2026-01-15T10:00:00Z");
+    private static final Instant UPDATED_AT = Instant.parse("2026-02-20T12:30:00Z");
 
     @Mock
     private SearchProcessRepository searchProcessRepository;
@@ -119,6 +126,34 @@ class SearchProcessServiceTest {
         when(searchProcessRepository.findByUserIdOrderByCreatedAtDesc(USER_ID)).thenReturn(List.of());
 
         assertThat(searchProcessService.list(AUTHENTICATED_USER)).isEmpty();
+    }
+
+    // get
+
+    @Test
+    void get_ownProcess_returnsResponseWithAllFieldsMapped() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        searchProcess.pause();
+        ReflectionTestUtils.setField(searchProcess, "createdAt", CREATED_AT);
+        ReflectionTestUtils.setField(searchProcess, "updatedAt", UPDATED_AT);
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+
+        SearchProcessResponse response = searchProcessService.get(AUTHENTICATED_USER, searchProcess.getPublicId());
+
+        assertThat(response).isEqualTo(new SearchProcessResponse(searchProcess.getPublicId(), NAME, DESCRIPTION,
+                SearchProcessStatus.PAUSED, CREATED_AT, UPDATED_AT));
+        verify(searchProcessRepository).findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID);
+    }
+
+    // Also covers another user's process: the lookup is scoped to the authenticated user's id.
+    @Test
+    void get_processNotFoundForUser_throwsSearchProcessNotFoundException() {
+        UUID publicId = UUID.randomUUID();
+        when(searchProcessRepository.findByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> searchProcessService.get(AUTHENTICATED_USER, publicId))
+                .isInstanceOf(SearchProcessNotFoundException.class);
     }
 
     private SearchProcess captureSavedSearchProcess() {

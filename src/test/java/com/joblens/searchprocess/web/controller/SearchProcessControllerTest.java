@@ -7,6 +7,7 @@ import com.joblens.infrastructure.exception.ErrorResponseFactory;
 import com.joblens.infrastructure.security.SecurityConfig;
 import com.joblens.infrastructure.security.SecurityErrorHandler;
 import com.joblens.searchprocess.domain.entity.SearchProcessStatus;
+import com.joblens.searchprocess.domain.exception.SearchProcessNotFoundException;
 import com.joblens.searchprocess.domain.service.SearchProcessService;
 import com.joblens.searchprocess.web.dto.response.SearchProcessResponse;
 import org.junit.jupiter.api.BeforeEach;
@@ -184,6 +185,50 @@ class SearchProcessControllerTest {
     @Test
     void list_missingToken_returns401AccessTokenInvalid() throws Exception {
         expectUnauthorized(mockMvc.perform(get("/search-processes")), "/search-processes");
+
+        verifyNoInteractions(searchProcessService);
+    }
+
+    // get
+
+    @Test
+    void get_ownProcess_returns200WithProcessAndPassesUserAndPublicId() throws Exception {
+        when(searchProcessService.get(AUTHENTICATED_USER, SEARCH_PROCESS_ID)).thenReturn(SEARCH_PROCESS_RESPONSE);
+
+        mockMvc.perform(authenticated(get("/search-processes/" + SEARCH_PROCESS_ID)))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.publicId").value(SEARCH_PROCESS_ID.toString()))
+                .andExpect(jsonPath("$.name").value(NAME))
+                .andExpect(jsonPath("$.description").value(DESCRIPTION))
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.createdAt").value("2026-01-15T10:00:00Z"))
+                .andExpect(jsonPath("$.updatedAt").value("2026-01-15T10:00:00Z"));
+
+        verify(searchProcessService).get(AUTHENTICATED_USER, SEARCH_PROCESS_ID);
+    }
+
+    @Test
+    void get_invalidPublicId_returns400InvalidRequestParameter() throws Exception {
+        expectError(mockMvc.perform(authenticated(get("/search-processes/not-a-uuid"))), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", "/search-processes/not-a-uuid");
+
+        verifyNoInteractions(searchProcessService);
+    }
+
+    @Test
+    void get_processNotFound_returns404SearchProcessNotFound() throws Exception {
+        when(searchProcessService.get(AUTHENTICATED_USER, SEARCH_PROCESS_ID))
+                .thenThrow(new SearchProcessNotFoundException());
+
+        expectError(mockMvc.perform(authenticated(get("/search-processes/" + SEARCH_PROCESS_ID))), 404,
+                "SEARCH_PROCESS_NOT_FOUND", "Search process not found", "/search-processes/" + SEARCH_PROCESS_ID);
+    }
+
+    @Test
+    void get_missingToken_returns401AccessTokenInvalid() throws Exception {
+        expectUnauthorized(mockMvc.perform(get("/search-processes/" + SEARCH_PROCESS_ID)),
+                "/search-processes/" + SEARCH_PROCESS_ID);
 
         verifyNoInteractions(searchProcessService);
     }
