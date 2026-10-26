@@ -52,6 +52,18 @@ public class SearchProcessService {
         return toResponse(searchProcess);
     }
 
+    @Transactional
+    public void delete(AuthenticatedUser authenticatedUser, UUID publicId) {
+        SearchProcess searchProcess = findOwnedSearchProcess(authenticatedUser, publicId);
+        // TODO: once the offer and configuration modules exist, delete the process's related data
+        //  here, BEFORE the process, in this order: its favourite_offer and search_process_offer
+        //  rows; then set its current_configuration_id to null and flush, to break the foreign key
+        //  cycle between search_process and configuration; then its configurations; then the
+        //  process itself. The CV is not touched: it belongs to the user.
+        //  No ON DELETE CASCADE: every module deletes its own data manually.
+        searchProcessRepository.delete(searchProcess);
+    }
+
     private SearchProcess findOwnedSearchProcess(AuthenticatedUser authenticatedUser, UUID publicId) {
         return searchProcessRepository.findByPublicIdAndUserId(publicId, authenticatedUser.id())
                 .orElseThrow(SearchProcessNotFoundException::new);
