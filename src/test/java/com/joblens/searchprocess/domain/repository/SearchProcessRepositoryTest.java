@@ -1,0 +1,125 @@
+package com.joblens.searchprocess.domain.repository;
+
+import com.joblens.searchprocess.domain.entity.SearchProcess;
+import com.joblens.searchprocess.domain.entity.SearchProcessStatus;
+import com.joblens.support.PostgresTestcontainersConfig;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ActiveProfiles;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
+
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Import(PostgresTestcontainersConfig.class)
+@ActiveProfiles("test")
+class SearchProcessRepositoryTest {
+
+    private static final String DESCRIPTION = "Java backend roles in Madrid";
+
+    @Autowired
+    private SearchProcessRepository searchProcessRepository;
+
+    @Autowired
+    private TestEntityManager entityManager;
+
+    // mapping
+
+    @Test
+    void save_newProcess_persistsAllColumns() {
+        Long owner = persistUser("owner@example.com");
+        SearchProcess saved = searchProcessRepository.saveAndFlush(new SearchProcess(owner, "Backend jobs", DESCRIPTION));
+        entityManager.clear();
+
+        SearchProcess found = searchProcessRepository.findById(saved.getId()).orElseThrow();
+
+        assertThat(found.getPublicId()).isEqualTo(saved.getPublicId());
+        assertThat(found.getName()).isEqualTo("Backend jobs");
+        assertThat(found.getDescription()).isEqualTo(DESCRIPTION);
+        assertThat(found.getStatus()).isEqualTo(SearchProcessStatus.ACTIVE);
+        assertThat(found.getUserId()).isEqualTo(owner);
+        assertThat(found.getCurrentConfigurationId()).isNull();
+        assertThat(found.getCvId()).isNull();
+        assertThat(found.getCreatedAt()).isCloseTo(saved.getCreatedAt(), within(1, ChronoUnit.MILLIS));
+        assertThat(found.getUpdatedAt()).isCloseTo(saved.getUpdatedAt(), within(1, ChronoUnit.MILLIS));
+    }
+
+    // findByUserIdOrderByCreatedAtDesc
+
+    @Test
+    void findByUserIdOrderByCreatedAtDesc_processesOfSeveralUsers_returnsOnlyThatUsersProcessesNewestFirst() {
+        Long owner = persistUser("owner@example.com");
+        Long other = persistUser("other@example.com");
+        SearchProcess middle = persistSearchProcess(owner, "Middle");
+        SearchProcess newest = persistSearchProcess(owner, "Newest");
+        SearchProcess oldest = persistSearchProcess(owner, "Oldest");
+        SearchProcess othersNewest = persistSearchProcess(other, "Other");
+        // Fixed timestamps, inserted out of order, so the result depends only on ORDER BY.
+        setCreatedAt(middle, Instant.parse("2026-01-02T00:00:00Z"));
+        setCreatedAt(newest, Instant.parse("2026-01-03T00:00:00Z"));
+        setCreatedAt(oldest, Instant.parse("2026-01-01T00:00:00Z"));
+        setCreatedAt(othersNewest, Instant.parse("2026-01-04T00:00:00Z"));
+        entityManager.clear();
+
+        assertThat(searchProcessRepository.findByUserIdOrderByCreatedAtDesc(owner))
+                .extracting(SearchProcess::getName)
+                .containsExactly("Newest", "Middle", "Oldest");
+    }
+
+    // findByPublicIdAndUserId
+
+    @Test
+    void findByPublicIdAndUserId_owner_returnsProcess() {
+        Long owner = persistUser("owner@example.com");
+        SearchProcess searchProcess = persistSearchProcess(owner, "Backend jobs");
+        entityManager.clear();
+
+        assertThat(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), owner))
+                .get()
+                .extracting(SearchProcess::getId)
+                .isEqualTo(searchProcess.getId());
+    }
+
+    @Test
+    void findByPublicIdAndUserId_otherUsersProcess_returnsEmpty() {
+        Long owner = persistUser("owner@example.com");
+        Long other = persistUser("other@example.com");
+        SearchProcess othersProcess = persistSearchProcess(other, "Backend jobs");
+
+        assertThat(searchProcessRepository.findByPublicIdAndUserId(othersProcess.getPublicId(), owner)).isEmpty();
+    }
+
+    // Inserted with SQL so this module's tests don't depend on the authentication module's User entity.
+    private Long persistUser(String email) {
+        Number id = (Number) entityManager.getEntityManager()
+                .createNativeQuery("""
+                        insert into user_account (public_id, email, password_hash, created_at, updated_at)
+                        values (:publicId, :email, 'hashed-password', now(), now())
+                        returning id""")
+                .setParameter("publicId", UUID.randomUUID())
+                .setParameter("email", email)
+                .getSingleResult();
+        return id.longValue();
+    }
+
+    private SearchProcess persistSearchProcess(Long userId, String name) {
+        return entityManager.persistAndFlush(new SearchProcess(userId, name, DESCRIPTION));
+    }
+
+    private void setCreatedAt(SearchProcess searchProcess, Instant createdAt) {
+        entityManager.getEntityManager()
+                .createNativeQuery("update search_process set created_at = :createdAt where id = :id")
+                .setParameter("createdAt", createdAt)
+                .setParameter("id", searchProcess.getId())
+                .executeUpdate();
+    }
+}
