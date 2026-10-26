@@ -25,6 +25,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -154,6 +155,84 @@ class SearchProcessServiceTest {
 
         assertThatThrownBy(() -> searchProcessService.get(AUTHENTICATED_USER, publicId))
                 .isInstanceOf(SearchProcessNotFoundException.class);
+    }
+
+    // pause
+
+    @Test
+    void pause_activeProcess_returnsPausedResponseAndFlushes() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+
+        SearchProcessResponse response = searchProcessService.pause(AUTHENTICATED_USER, searchProcess.getPublicId());
+
+        assertThat(response.publicId()).isEqualTo(searchProcess.getPublicId());
+        assertThat(response.status()).isEqualTo(SearchProcessStatus.PAUSED);
+        verify(searchProcessRepository).findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID);
+        verify(searchProcessRepository).flush();
+    }
+
+    @Test
+    void pause_alreadyPausedProcess_returnsPausedResponse() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        searchProcess.pause();
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+
+        SearchProcessResponse response = searchProcessService.pause(AUTHENTICATED_USER, searchProcess.getPublicId());
+
+        assertThat(response.status()).isEqualTo(SearchProcessStatus.PAUSED);
+    }
+
+    // Also covers another user's process: the lookup is scoped to the authenticated user's id.
+    @Test
+    void pause_processNotFoundForUser_throwsSearchProcessNotFoundException() {
+        UUID publicId = UUID.randomUUID();
+        when(searchProcessRepository.findByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> searchProcessService.pause(AUTHENTICATED_USER, publicId))
+                .isInstanceOf(SearchProcessNotFoundException.class);
+        verify(searchProcessRepository, never()).flush();
+    }
+
+    // resume
+
+    @Test
+    void resume_pausedProcess_returnsActiveResponseAndFlushes() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        searchProcess.pause();
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+
+        SearchProcessResponse response = searchProcessService.resume(AUTHENTICATED_USER, searchProcess.getPublicId());
+
+        assertThat(response.publicId()).isEqualTo(searchProcess.getPublicId());
+        assertThat(response.status()).isEqualTo(SearchProcessStatus.ACTIVE);
+        verify(searchProcessRepository).findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID);
+        verify(searchProcessRepository).flush();
+    }
+
+    @Test
+    void resume_alreadyActiveProcess_returnsActiveResponse() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+
+        SearchProcessResponse response = searchProcessService.resume(AUTHENTICATED_USER, searchProcess.getPublicId());
+
+        assertThat(response.status()).isEqualTo(SearchProcessStatus.ACTIVE);
+    }
+
+    // Also covers another user's process: the lookup is scoped to the authenticated user's id.
+    @Test
+    void resume_processNotFoundForUser_throwsSearchProcessNotFoundException() {
+        UUID publicId = UUID.randomUUID();
+        when(searchProcessRepository.findByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> searchProcessService.resume(AUTHENTICATED_USER, publicId))
+                .isInstanceOf(SearchProcessNotFoundException.class);
+        verify(searchProcessRepository, never()).flush();
     }
 
     private SearchProcess captureSavedSearchProcess() {

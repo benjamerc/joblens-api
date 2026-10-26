@@ -55,6 +55,9 @@ class SearchProcessControllerTest {
     private static final SearchProcessResponse SEARCH_PROCESS_RESPONSE = new SearchProcessResponse(
             SEARCH_PROCESS_ID, NAME, DESCRIPTION, SearchProcessStatus.ACTIVE,
             Instant.parse("2026-01-15T10:00:00Z"), Instant.parse("2026-01-15T10:00:00Z"));
+    private static final SearchProcessResponse PAUSED_RESPONSE = new SearchProcessResponse(
+            SEARCH_PROCESS_ID, NAME, DESCRIPTION, SearchProcessStatus.PAUSED,
+            Instant.parse("2026-01-15T10:00:00Z"), Instant.parse("2026-01-20T12:30:00Z"));
 
     @Autowired
     private MockMvc mockMvc;
@@ -229,6 +232,96 @@ class SearchProcessControllerTest {
     void get_missingToken_returns401AccessTokenInvalid() throws Exception {
         expectUnauthorized(mockMvc.perform(get("/search-processes/" + SEARCH_PROCESS_ID)),
                 "/search-processes/" + SEARCH_PROCESS_ID);
+
+        verifyNoInteractions(searchProcessService);
+    }
+
+    // pause
+
+    @Test
+    void pause_ownProcess_returns200WithProcessAndPassesUserAndPublicId() throws Exception {
+        when(searchProcessService.pause(AUTHENTICATED_USER, SEARCH_PROCESS_ID)).thenReturn(PAUSED_RESPONSE);
+
+        mockMvc.perform(authenticated(post("/search-processes/" + SEARCH_PROCESS_ID + "/pause")))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.publicId").value(SEARCH_PROCESS_ID.toString()))
+                .andExpect(jsonPath("$.name").value(NAME))
+                .andExpect(jsonPath("$.description").value(DESCRIPTION))
+                .andExpect(jsonPath("$.status").value("PAUSED"))
+                .andExpect(jsonPath("$.createdAt").value("2026-01-15T10:00:00Z"))
+                .andExpect(jsonPath("$.updatedAt").value("2026-01-20T12:30:00Z"));
+
+        verify(searchProcessService).pause(AUTHENTICATED_USER, SEARCH_PROCESS_ID);
+    }
+
+    @Test
+    void pause_invalidPublicId_returns400InvalidRequestParameter() throws Exception {
+        expectError(mockMvc.perform(authenticated(post("/search-processes/not-a-uuid/pause"))), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", "/search-processes/not-a-uuid/pause");
+
+        verifyNoInteractions(searchProcessService);
+    }
+
+    @Test
+    void pause_processNotFound_returns404SearchProcessNotFound() throws Exception {
+        when(searchProcessService.pause(AUTHENTICATED_USER, SEARCH_PROCESS_ID))
+                .thenThrow(new SearchProcessNotFoundException());
+
+        expectError(mockMvc.perform(authenticated(post("/search-processes/" + SEARCH_PROCESS_ID + "/pause"))), 404,
+                "SEARCH_PROCESS_NOT_FOUND", "Search process not found",
+                "/search-processes/" + SEARCH_PROCESS_ID + "/pause");
+    }
+
+    @Test
+    void pause_missingToken_returns401AccessTokenInvalid() throws Exception {
+        expectUnauthorized(mockMvc.perform(post("/search-processes/" + SEARCH_PROCESS_ID + "/pause")),
+                "/search-processes/" + SEARCH_PROCESS_ID + "/pause");
+
+        verifyNoInteractions(searchProcessService);
+    }
+
+    // resume
+
+    @Test
+    void resume_ownProcess_returns200WithProcessAndPassesUserAndPublicId() throws Exception {
+        when(searchProcessService.resume(AUTHENTICATED_USER, SEARCH_PROCESS_ID)).thenReturn(SEARCH_PROCESS_RESPONSE);
+
+        mockMvc.perform(authenticated(post("/search-processes/" + SEARCH_PROCESS_ID + "/resume")))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.publicId").value(SEARCH_PROCESS_ID.toString()))
+                .andExpect(jsonPath("$.name").value(NAME))
+                .andExpect(jsonPath("$.description").value(DESCRIPTION))
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.createdAt").value("2026-01-15T10:00:00Z"))
+                .andExpect(jsonPath("$.updatedAt").value("2026-01-15T10:00:00Z"));
+
+        verify(searchProcessService).resume(AUTHENTICATED_USER, SEARCH_PROCESS_ID);
+    }
+
+    @Test
+    void resume_invalidPublicId_returns400InvalidRequestParameter() throws Exception {
+        expectError(mockMvc.perform(authenticated(post("/search-processes/not-a-uuid/resume"))), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", "/search-processes/not-a-uuid/resume");
+
+        verifyNoInteractions(searchProcessService);
+    }
+
+    @Test
+    void resume_processNotFound_returns404SearchProcessNotFound() throws Exception {
+        when(searchProcessService.resume(AUTHENTICATED_USER, SEARCH_PROCESS_ID))
+                .thenThrow(new SearchProcessNotFoundException());
+
+        expectError(mockMvc.perform(authenticated(post("/search-processes/" + SEARCH_PROCESS_ID + "/resume"))), 404,
+                "SEARCH_PROCESS_NOT_FOUND", "Search process not found",
+                "/search-processes/" + SEARCH_PROCESS_ID + "/resume");
+    }
+
+    @Test
+    void resume_missingToken_returns401AccessTokenInvalid() throws Exception {
+        expectUnauthorized(mockMvc.perform(post("/search-processes/" + SEARCH_PROCESS_ID + "/resume")),
+                "/search-processes/" + SEARCH_PROCESS_ID + "/resume");
 
         verifyNoInteractions(searchProcessService);
     }
