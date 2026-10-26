@@ -17,7 +17,7 @@ public class SearchProcessService {
 
     public SearchProcessResponse create(AuthenticatedUser authenticatedUser, String name, String description) {
         SearchProcess savedSearchProcess = searchProcessRepository.save(
-                new SearchProcess(authenticatedUser.id(), name.trim(), normalizeDescription(description)));
+                new SearchProcess(authenticatedUser.id(), name.strip(), normalizeDescription(description)));
         return toResponse(savedSearchProcess);
     }
 
@@ -28,11 +28,10 @@ public class SearchProcessService {
     }
 
     private String normalizeDescription(String description) {
-        if (description == null) {
+        if (description == null || description.isBlank()) {
             return null;
         }
-        String trimmed = description.trim();
-        return trimmed.isEmpty() ? null : trimmed;
+        return description.strip();
     }
 
     private SearchProcessResponse toResponse(SearchProcess searchProcess) {
