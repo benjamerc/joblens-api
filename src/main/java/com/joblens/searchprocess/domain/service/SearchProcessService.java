@@ -7,6 +7,7 @@ import com.joblens.searchprocess.domain.repository.SearchProcessRepository;
 import com.joblens.searchprocess.web.dto.response.SearchProcessResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.UUID;
@@ -30,9 +31,30 @@ public class SearchProcessService {
     }
 
     public SearchProcessResponse get(AuthenticatedUser authenticatedUser, UUID publicId) {
-        SearchProcess searchProcess = searchProcessRepository.findByPublicIdAndUserId(publicId, authenticatedUser.id())
-                .orElseThrow(SearchProcessNotFoundException::new);
+        return toResponse(findOwnedSearchProcess(authenticatedUser, publicId));
+    }
+
+    @Transactional
+    public SearchProcessResponse pause(AuthenticatedUser authenticatedUser, UUID publicId) {
+        SearchProcess searchProcess = findOwnedSearchProcess(authenticatedUser, publicId);
+        searchProcess.pause();
+        // The response needs the updatedAt that @UpdateTimestamp only generates at flush time.
+        searchProcessRepository.flush();
         return toResponse(searchProcess);
+    }
+
+    @Transactional
+    public SearchProcessResponse resume(AuthenticatedUser authenticatedUser, UUID publicId) {
+        SearchProcess searchProcess = findOwnedSearchProcess(authenticatedUser, publicId);
+        searchProcess.resume();
+        // The response needs the updatedAt that @UpdateTimestamp only generates at flush time.
+        searchProcessRepository.flush();
+        return toResponse(searchProcess);
+    }
+
+    private SearchProcess findOwnedSearchProcess(AuthenticatedUser authenticatedUser, UUID publicId) {
+        return searchProcessRepository.findByPublicIdAndUserId(publicId, authenticatedUser.id())
+                .orElseThrow(SearchProcessNotFoundException::new);
     }
 
     private String normalizeDescription(String description) {

@@ -43,4 +43,16 @@ public class SearchProcessController {
                                                      @PathVariable UUID publicId) {
         return ResponseEntity.ok(searchProcessService.get(authenticatedUser, publicId));
     }
+
+    @PostMapping("/{publicId}/pause")
+    public ResponseEntity<SearchProcessResponse> pause(@AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+                                                       @PathVariable UUID publicId) {
+        return ResponseEntity.ok(searchProcessService.pause(authenticatedUser, publicId));
+    }
+
+    @PostMapping("/{publicId}/resume")
+    public ResponseEntity<SearchProcessResponse> resume(@AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+                                                        @PathVariable UUID publicId) {
+        return ResponseEntity.ok(searchProcessService.resume(authenticatedUser, publicId));
+    }
 }
