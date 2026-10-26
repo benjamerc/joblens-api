@@ -1,0 +1,94 @@
+package com.joblens.searchprocess.domain.service;
+
+import com.joblens.authentication.api.AuthenticatedUser;
+import com.joblens.searchprocess.domain.entity.SearchProcess;
+import com.joblens.searchprocess.domain.entity.SearchProcessStatus;
+import com.joblens.searchprocess.domain.repository.SearchProcessRepository;
+import com.joblens.searchprocess.web.dto.response.SearchProcessResponse;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class SearchProcessServiceTest {
+
+    private static final long USER_ID = 42L;
+    private static final AuthenticatedUser AUTHENTICATED_USER = new AuthenticatedUser(USER_ID, UUID.randomUUID());
+    private static final String NAME = "Backend jobs";
+    private static final String DESCRIPTION = "Java backend roles in Madrid";
+
+    @Mock
+    private SearchProcessRepository searchProcessRepository;
+
+    private SearchProcessService searchProcessService;
+
+    @BeforeEach
+    void setUp() {
+        searchProcessService = new SearchProcessService(searchProcessRepository);
+    }
+
+    // create
+
+    @Test
+    void create_validValues_savesActiveProcessForUserAndReturnsResponse() {
+        when(searchProcessRepository.save(any(SearchProcess.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        SearchProcessResponse response = searchProcessService.create(AUTHENTICATED_USER, NAME, DESCRIPTION);
+
+        SearchProcess saved = captureSavedSearchProcess();
+        assertThat(saved.getUserId()).isEqualTo(USER_ID);
+        assertThat(saved.getName()).isEqualTo(NAME);
+        assertThat(saved.getDescription()).isEqualTo(DESCRIPTION);
+        assertThat(saved.getStatus()).isEqualTo(SearchProcessStatus.ACTIVE);
+        assertThat(response.publicId()).isEqualTo(saved.getPublicId());
+        assertThat(response.name()).isEqualTo(NAME);
+        assertThat(response.description()).isEqualTo(DESCRIPTION);
+        assertThat(response.status()).isEqualTo(SearchProcessStatus.ACTIVE);
+    }
+
+    // list
+
+    @Test
+    void list_severalProcesses_returnsResponsesInRepositoryOrder() {
+        SearchProcess newest = new SearchProcess(USER_ID, "Newest", DESCRIPTION);
+        SearchProcess oldest = new SearchProcess(USER_ID, "Oldest", null);
+        oldest.pause();
+        when(searchProcessRepository.findByUserIdOrderByCreatedAtDesc(USER_ID)).thenReturn(List.of(newest, oldest));
+
+        List<SearchProcessResponse> responses = searchProcessService.list(AUTHENTICATED_USER);
+
+        assertThat(responses).extracting(SearchProcessResponse::publicId)
+                .containsExactly(newest.getPublicId(), oldest.getPublicId());
+        assertThat(responses).extracting(SearchProcessResponse::name)
+                .containsExactly("Newest", "Oldest");
+        assertThat(responses).extracting(SearchProcessResponse::description)
+                .containsExactly(DESCRIPTION, null);
+        assertThat(responses).extracting(SearchProcessResponse::status)
+                .containsExactly(SearchProcessStatus.ACTIVE, SearchProcessStatus.PAUSED);
+    }
+
+    @Test
+    void list_noProcesses_returnsEmptyList() {
+        when(searchProcessRepository.findByUserIdOrderByCreatedAtDesc(USER_ID)).thenReturn(List.of());
+
+        assertThat(searchProcessService.list(AUTHENTICATED_USER)).isEmpty();
+    }
+
+    private SearchProcess captureSavedSearchProcess() {
+        ArgumentCaptor<SearchProcess> captor = ArgumentCaptor.forClass(SearchProcess.class);
+        verify(searchProcessRepository).save(captor.capture());
+        return captor.getValue();
+    }
+}
