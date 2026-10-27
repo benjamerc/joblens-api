@@ -60,6 +60,11 @@ public class SearchProcess {
         this.status = SearchProcessStatus.ACTIVE;
     }
 
+    public void update(String name, String description) {
+        this.name = name;
+        this.description = description;
+    }
+
     public void pause() {
         this.status = SearchProcessStatus.PAUSED;
     }

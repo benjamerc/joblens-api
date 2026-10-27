@@ -3,6 +3,7 @@ package com.joblens.searchprocess.web.controller;
 import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.searchprocess.domain.service.SearchProcessService;
 import com.joblens.searchprocess.web.dto.request.CreateSearchProcessRequest;
+import com.joblens.searchprocess.web.dto.request.UpdateSearchProcessRequest;
 import com.joblens.searchprocess.web.dto.response.SearchProcessResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -43,6 +45,14 @@ public class SearchProcessController {
     public ResponseEntity<SearchProcessResponse> get(@AuthenticationPrincipal AuthenticatedUser authenticatedUser,
                                                      @PathVariable UUID publicId) {
         return ResponseEntity.ok(searchProcessService.get(authenticatedUser, publicId));
+    }
+
+    @PutMapping("/{publicId}")
+    public ResponseEntity<SearchProcessResponse> update(@AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+                                                        @PathVariable UUID publicId,
+                                                        @Valid @RequestBody UpdateSearchProcessRequest request) {
+        return ResponseEntity.ok(
+                searchProcessService.update(authenticatedUser, publicId, request.name(), request.description()));
     }
 
     @PostMapping("/{publicId}/pause")

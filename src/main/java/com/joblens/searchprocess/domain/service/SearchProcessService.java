@@ -35,6 +35,16 @@ public class SearchProcessService {
     }
 
     @Transactional
+    public SearchProcessResponse update(AuthenticatedUser authenticatedUser, UUID publicId, String name,
+                                        String description) {
+        SearchProcess searchProcess = findOwnedSearchProcess(authenticatedUser, publicId);
+        searchProcess.update(name.strip(), normalizeDescription(description));
+        // The response needs the updatedAt that @UpdateTimestamp only generates at flush time.
+        searchProcessRepository.flush();
+        return toResponse(searchProcess);
+    }
+
+    @Transactional
     public SearchProcessResponse pause(AuthenticatedUser authenticatedUser, UUID publicId) {
         SearchProcess searchProcess = findOwnedSearchProcess(authenticatedUser, publicId);
         searchProcess.pause();
