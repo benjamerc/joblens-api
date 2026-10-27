@@ -334,6 +334,15 @@ class SearchProcessServiceTest {
         verify(searchProcessRepository, never()).delete(any());
     }
 
+    // deleteAllForUser
+
+    @Test
+    void deleteAllForUser_anyUser_deletesThatUsersProcesses() {
+        searchProcessService.deleteAllForUser(USER_ID);
+
+        verify(searchProcessRepository).deleteAllByUserId(USER_ID);
+    }
+
     private SearchProcess captureSavedSearchProcess() {
         ArgumentCaptor<SearchProcess> captor = ArgumentCaptor.forClass(SearchProcess.class);
         verify(searchProcessRepository).save(captor.capture());

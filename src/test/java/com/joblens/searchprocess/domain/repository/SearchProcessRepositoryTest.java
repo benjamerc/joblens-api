@@ -16,6 +16,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.within;
 
 @DataJpaTest
@@ -98,6 +99,33 @@ class SearchProcessRepositoryTest {
         assertThat(searchProcessRepository.findByPublicIdAndUserId(othersProcess.getPublicId(), owner)).isEmpty();
     }
 
+    // deleteAllByUserId
+
+    @Test
+    void deleteAllByUserId_processesOfSeveralUsers_deletesOnlyThatUsersProcesses() {
+        Long owner = persistUser("owner@example.com");
+        Long other = persistUser("other@example.com");
+        persistSearchProcess(owner, "Backend jobs");
+        persistSearchProcess(owner, "Frontend jobs");
+        persistSearchProcess(other, "Data jobs");
+
+        searchProcessRepository.deleteAllByUserId(owner);
+
+        assertThat(countSearchProcessesInDatabase(owner)).isZero();
+        assertThat(countSearchProcessesInDatabase(other)).isEqualTo(1);
+    }
+
+    @Test
+    void deleteAllByUserId_userWithoutProcesses_changesNothing() {
+        Long withoutProcesses = persistUser("owner@example.com");
+        Long other = persistUser("other@example.com");
+        persistSearchProcess(other, "Backend jobs");
+
+        assertThatCode(() -> searchProcessRepository.deleteAllByUserId(withoutProcesses)).doesNotThrowAnyException();
+
+        assertThat(countSearchProcessesInDatabase(other)).isEqualTo(1);
+    }
+
     // Inserted with SQL so this module's tests don't depend on the authentication module's User entity.
     private Long persistUser(String email) {
         Number id = (Number) entityManager.getEntityManager()
@@ -121,5 +149,13 @@ class SearchProcessRepositoryTest {
                 .setParameter("createdAt", createdAt)
                 .setParameter("id", searchProcess.getId())
                 .executeUpdate();
+    }
+
+    private long countSearchProcessesInDatabase(Long userId) {
+        Number count = (Number) entityManager.getEntityManager()
+                .createNativeQuery("select count(*) from search_process where user_account_id = :userId")
+                .setParameter("userId", userId)
+                .getSingleResult();
+        return count.longValue();
     }
 }

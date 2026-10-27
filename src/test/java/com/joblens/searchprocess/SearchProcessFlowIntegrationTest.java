@@ -1,5 +1,6 @@
 package com.joblens.searchprocess;
 
+import com.jayway.jsonpath.JsonPath;
 import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.searchprocess.domain.entity.SearchProcessStatus;
 import com.joblens.searchprocess.domain.service.SearchProcessService;
@@ -10,27 +11,42 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Not @Transactional on purpose: every service call commits, so the status and the
  * updatedAt generated at flush are read back from the database as they were persisted.
  */
 @SpringBootTest
+@AutoConfigureMockMvc
 @Import(PostgresTestcontainersConfig.class)
 @ActiveProfiles("test")
 class SearchProcessFlowIntegrationTest {
 
     private static final String NAME = "Backend jobs";
     private static final String DESCRIPTION = "Java backend roles in Madrid";
+    private static final String EMAIL = "search-process-flow@example.com";
+    private static final String PASSWORD = "secret-password";
+
+    @Autowired
+    private MockMvc mockMvc;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -43,6 +59,7 @@ class SearchProcessFlowIntegrationTest {
     @AfterEach
     void cleanDatabase() {
         jdbcTemplate.update("delete from search_process");
+        jdbcTemplate.update("delete from cv");
         jdbcTemplate.update("delete from refresh_token");
         jdbcTemplate.update("delete from user_account");
     }
@@ -103,6 +120,56 @@ class SearchProcessFlowIntegrationTest {
         assertThat(processExists(publicId)).isFalse();
     }
 
+    @Test
+    void deleteAccount_userWithSearchProcessesAndCv_deletesUserProcessesAndCv() throws Exception {
+        String token = bearer(registerAndLogin(EMAIL));
+        AuthenticatedUser owner = jdbcTemplate.queryForObject(
+                "select id, public_id from user_account where email = ?",
+                (rs, rowNum) -> new AuthenticatedUser(rs.getLong("id"), rs.getObject("public_id", UUID.class)), EMAIL);
+        UUID withCv = searchProcessService.create(owner, NAME, DESCRIPTION).publicId();
+        searchProcessService.create(owner, "Frontend jobs", null);
+        linkCv(withCv, insertCv(owner.id()));
+
+        mockMvc.perform(delete("/users/me")
+                        .header(HttpHeaders.AUTHORIZATION, token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"password": "%s"}
+                                """.formatted(PASSWORD)))
+                .andExpect(status().isNoContent());
+
+        assertThat(countRows("user_account")).isZero();
+        assertThat(countRows("search_process")).isZero();
+        assertThat(countRows("cv")).isZero();
+    }
+
+    private MvcResult registerAndLogin(String email) throws Exception {
+        postJson("/auth/register", credentialsBody(email)).andExpect(status().isCreated());
+        return postJson("/auth/login", credentialsBody(email)).andExpect(status().isOk()).andReturn();
+    }
+
+    private ResultActions postJson(String path, String body) throws Exception {
+        return mockMvc.perform(post(path)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+    }
+
+    // Inserted with SQL so this module's tests don't depend on the cv module's internals.
+    private Long insertCv(Long userId) {
+        return jdbcTemplate.queryForObject("""
+                insert into cv (public_id, file_name, content, storage_key, user_account_id, created_at)
+                values (?, 'cv.pdf', 'Jane Doe', ?, ?, now())
+                returning id""", Long.class, UUID.randomUUID(), UUID.randomUUID().toString(), userId);
+    }
+
+    private void linkCv(UUID searchProcessPublicId, Long cvId) {
+        jdbcTemplate.update("update search_process set cv_id = ? where public_id = ?", cvId, searchProcessPublicId);
+    }
+
+    private long countRows(String table) {
+        return jdbcTemplate.queryForObject("select count(*) from " + table, Long.class);
+    }
+
     // Inserted with SQL so this module's tests don't depend on the authentication module's User entity.
     private AuthenticatedUser insertUser(String email) {
         UUID publicId = UUID.randomUUID();
@@ -137,5 +204,15 @@ class SearchProcessFlowIntegrationTest {
         return jdbcTemplate.queryForObject(
                 "select updated_at from search_process where public_id = ?", OffsetDateTime.class, publicId)
                 .toInstant();
+    }
+
+    private static String credentialsBody(String email) {
+        return """
+                {"email": "%s", "password": "%s"}
+                """.formatted(email, PASSWORD);
+    }
+
+    private static String bearer(MvcResult loginResult) throws Exception {
+        return "Bearer " + JsonPath.read(loginResult.getResponse().getContentAsString(), "$.accessToken");
     }
 }
