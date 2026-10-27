@@ -157,6 +157,80 @@ class SearchProcessServiceTest {
                 .isInstanceOf(SearchProcessNotFoundException.class);
     }
 
+    // update
+
+    @Test
+    void update_ownProcess_updatesNameAndDescriptionAndFlushes() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+
+        SearchProcessResponse response = searchProcessService.update(AUTHENTICATED_USER, searchProcess.getPublicId(),
+                "Frontend jobs", "React roles in Barcelona");
+
+        assertThat(searchProcess.getName()).isEqualTo("Frontend jobs");
+        assertThat(searchProcess.getDescription()).isEqualTo("React roles in Barcelona");
+        assertThat(response.publicId()).isEqualTo(searchProcess.getPublicId());
+        assertThat(response.name()).isEqualTo("Frontend jobs");
+        assertThat(response.description()).isEqualTo("React roles in Barcelona");
+        verify(searchProcessRepository).findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID);
+        verify(searchProcessRepository).flush();
+    }
+
+    @Test
+    void update_nullDescription_clearsDescription() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+
+        SearchProcessResponse response = searchProcessService.update(AUTHENTICATED_USER, searchProcess.getPublicId(),
+                NAME, null);
+
+        assertThat(searchProcess.getDescription()).isNull();
+        assertThat(response.description()).isNull();
+    }
+
+    @Test
+    void update_ownProcess_keepsStatusCvAndConfigurationUnchanged() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        searchProcess.assignCv(7L);
+        searchProcess.assignConfiguration(9L);
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+
+        searchProcessService.update(AUTHENTICATED_USER, searchProcess.getPublicId(), "Frontend jobs", null);
+
+        assertThat(searchProcess.getStatus()).isEqualTo(SearchProcessStatus.ACTIVE);
+        assertThat(searchProcess.getCvId()).isEqualTo(7L);
+        assertThat(searchProcess.getCurrentConfigurationId()).isEqualTo(9L);
+        assertThat(searchProcess.getUserId()).isEqualTo(USER_ID);
+    }
+
+    @Test
+    void update_pausedProcess_updatesAndKeepsPausedStatus() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        searchProcess.pause();
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+
+        SearchProcessResponse response = searchProcessService.update(AUTHENTICATED_USER, searchProcess.getPublicId(),
+                "Frontend jobs", DESCRIPTION);
+
+        assertThat(response.name()).isEqualTo("Frontend jobs");
+        assertThat(response.status()).isEqualTo(SearchProcessStatus.PAUSED);
+    }
+
+    // Also covers another user's process: the lookup is scoped to the authenticated user's id.
+    @Test
+    void update_processNotFoundForUser_throwsSearchProcessNotFoundException() {
+        UUID publicId = UUID.randomUUID();
+        when(searchProcessRepository.findByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> searchProcessService.update(AUTHENTICATED_USER, publicId, NAME, DESCRIPTION))
+                .isInstanceOf(SearchProcessNotFoundException.class);
+        verify(searchProcessRepository, never()).flush();
+    }
+
     // pause
 
     @Test

@@ -37,6 +37,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -238,6 +239,80 @@ class SearchProcessControllerTest {
         verifyNoInteractions(searchProcessService);
     }
 
+    // update
+
+    @Test
+    void update_validRequest_returns200WithProcessAndPassesUserPublicIdNameAndDescription() throws Exception {
+        when(searchProcessService.update(AUTHENTICATED_USER, SEARCH_PROCESS_ID, NAME, DESCRIPTION))
+                .thenReturn(SEARCH_PROCESS_RESPONSE);
+
+        putJson(SEARCH_PROCESS_ID, CREATE_JSON)
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.publicId").value(SEARCH_PROCESS_ID.toString()))
+                .andExpect(jsonPath("$.name").value(NAME))
+                .andExpect(jsonPath("$.description").value(DESCRIPTION))
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.createdAt").value("2026-01-15T10:00:00Z"))
+                .andExpect(jsonPath("$.updatedAt").value("2026-01-15T10:00:00Z"));
+
+        verify(searchProcessService).update(AUTHENTICATED_USER, SEARCH_PROCESS_ID, NAME, DESCRIPTION);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            """
+            {"name": " ", "description": "Java backend roles in Madrid"}
+            """,
+            """
+            {"description": "Java backend roles in Madrid"}
+            """})
+    void update_blankOrMissingName_returns400WithNameFieldError(String body) throws Exception {
+        expectError(putJson(SEARCH_PROCESS_ID, body), 400, "VALIDATION_ERROR", "Validation failed for the request",
+                "/search-processes/" + SEARCH_PROCESS_ID)
+                .andExpect(jsonPath("$.details[*].field", hasItem("name")));
+
+        verifyNoInteractions(searchProcessService);
+    }
+
+    @Test
+    void update_nameLongerThan255_returns400WithNameFieldError() throws Exception {
+        expectError(putJson(SEARCH_PROCESS_ID, """
+                {"name": "%s"}
+                """.formatted("a".repeat(256))), 400, "VALIDATION_ERROR", "Validation failed for the request",
+                "/search-processes/" + SEARCH_PROCESS_ID)
+                .andExpect(jsonPath("$.details[*].field", hasItem("name")));
+
+        verifyNoInteractions(searchProcessService);
+    }
+
+    @Test
+    void update_invalidPublicId_returns400InvalidRequestParameter() throws Exception {
+        expectError(mockMvc.perform(authenticated(put("/search-processes/not-a-uuid"))
+                        .contentType(MediaType.APPLICATION_JSON).content(CREATE_JSON)), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", "/search-processes/not-a-uuid");
+
+        verifyNoInteractions(searchProcessService);
+    }
+
+    @Test
+    void update_processNotFound_returns404SearchProcessNotFound() throws Exception {
+        when(searchProcessService.update(AUTHENTICATED_USER, SEARCH_PROCESS_ID, NAME, DESCRIPTION))
+                .thenThrow(new SearchProcessNotFoundException());
+
+        expectError(putJson(SEARCH_PROCESS_ID, CREATE_JSON), 404,
+                "SEARCH_PROCESS_NOT_FOUND", "Search process not found", "/search-processes/" + SEARCH_PROCESS_ID);
+    }
+
+    @Test
+    void update_missingToken_returns401AccessTokenInvalid() throws Exception {
+        expectUnauthorized(mockMvc.perform(put("/search-processes/" + SEARCH_PROCESS_ID)
+                        .contentType(MediaType.APPLICATION_JSON).content(CREATE_JSON)),
+                "/search-processes/" + SEARCH_PROCESS_ID);
+
+        verifyNoInteractions(searchProcessService);
+    }
+
     // pause
 
     @Test
@@ -370,6 +445,11 @@ class SearchProcessControllerTest {
 
     private ResultActions postJson(String body) throws Exception {
         return mockMvc.perform(authenticated(post("/search-processes"))
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private ResultActions putJson(UUID publicId, String body) throws Exception {
+        return mockMvc.perform(authenticated(put("/search-processes/" + publicId))
                 .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 

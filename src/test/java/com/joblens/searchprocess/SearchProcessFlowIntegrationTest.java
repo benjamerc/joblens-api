@@ -48,6 +48,23 @@ class SearchProcessFlowIntegrationTest {
     }
 
     @Test
+    void update_ownProcess_persistsNameAndDescriptionAndReturnsStoredUpdatedAt() {
+        AuthenticatedUser owner = insertUser("owner@example.com");
+        UUID publicId = searchProcessService.create(owner, NAME, DESCRIPTION).publicId();
+        Instant originalUpdatedAt = storedUpdatedAt(publicId);
+
+        SearchProcessResponse response = searchProcessService.update(owner, publicId,
+                "Frontend jobs", "React roles in Barcelona");
+
+        assertThat(response.name()).isEqualTo("Frontend jobs");
+        assertThat(response.description()).isEqualTo("React roles in Barcelona");
+        assertThat(response.updatedAt()).isAfter(originalUpdatedAt);
+        assertThat(storedName(publicId)).isEqualTo("Frontend jobs");
+        assertThat(storedDescription(publicId)).isEqualTo("React roles in Barcelona");
+        assertThat(response.updatedAt()).isEqualTo(storedUpdatedAt(publicId));
+    }
+
+    @Test
     void pause_activeProcess_persistsPausedStatusAndReturnsStoredUpdatedAt() {
         AuthenticatedUser owner = insertUser("owner@example.com");
         UUID publicId = searchProcessService.create(owner, NAME, DESCRIPTION).publicId();
@@ -94,6 +111,16 @@ class SearchProcessFlowIntegrationTest {
                 values (?, ?, 'hashed-password', now(), now())
                 returning id""", Long.class, publicId, email);
         return new AuthenticatedUser(id, publicId);
+    }
+
+    private String storedName(UUID publicId) {
+        return jdbcTemplate.queryForObject(
+                "select name from search_process where public_id = ?", String.class, publicId);
+    }
+
+    private String storedDescription(UUID publicId) {
+        return jdbcTemplate.queryForObject(
+                "select description from search_process where public_id = ?", String.class, publicId);
     }
 
     private String storedStatus(UUID publicId) {
