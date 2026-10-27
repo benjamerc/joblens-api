@@ -1,6 +1,7 @@
 package com.joblens.searchprocess.domain.service;
 
 import com.joblens.authentication.api.AuthenticatedUser;
+import com.joblens.searchprocess.api.SearchProcessApi;
 import com.joblens.searchprocess.domain.entity.SearchProcess;
 import com.joblens.searchprocess.domain.exception.SearchProcessNotFoundException;
 import com.joblens.searchprocess.domain.repository.SearchProcessRepository;
@@ -14,7 +15,7 @@ import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
-public class SearchProcessService {
+public class SearchProcessService implements SearchProcessApi {
 
     private final SearchProcessRepository searchProcessRepository;
 
@@ -72,6 +73,14 @@ public class SearchProcessService {
         //  process itself. The CV is not touched: it belongs to the user.
         //  No ON DELETE CASCADE: every module deletes its own data manually.
         searchProcessRepository.delete(searchProcess);
+    }
+
+    @Override
+    @Transactional
+    public void deleteAllForUser(Long userId) {
+        // TODO: once the offer and configuration modules exist, delete the user's processes'
+        //  related data here first, in the same order as in delete.
+        searchProcessRepository.deleteAllByUserId(userId);
     }
 
     private SearchProcess findOwnedSearchProcess(AuthenticatedUser authenticatedUser, UUID publicId) {

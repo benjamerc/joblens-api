@@ -8,6 +8,7 @@ import com.joblens.authentication.domain.exception.UserNotFoundException;
 import com.joblens.authentication.domain.repository.UserRepository;
 import com.joblens.authentication.web.dto.response.UserResponse;
 import com.joblens.cv.api.CvApi;
+import com.joblens.searchprocess.api.SearchProcessApi;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -20,6 +21,7 @@ public class UserService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final RefreshTokenService refreshTokenService;
+    private final SearchProcessApi searchProcessApi;
     private final CvApi cvApi;
 
     @Transactional(readOnly = true)
@@ -50,11 +52,11 @@ public class UserService {
         if (!passwordEncoder.matches(password, user.getPasswordHash())) {
             throw new InvalidCurrentPasswordException();
         }
-        // TODO: once the search_process module exists, it must expose a deleteAllForUser
-        //  through its api (an interface implemented by its service), called from here
-        //  BEFORE cvApi: search_process and analysis reference cv.
+        // Search processes go BEFORE cvApi: search_process references cv.
+        // TODO: analysis also references cv; once that module exists, delete its data before cvApi too.
         //  No ON DELETE CASCADE: every module deletes its own data manually.
         refreshTokenService.deleteAllForUser(user.getId());
+        searchProcessApi.deleteAllForUser(user.getId());
         cvApi.deleteAllForUser(user.getId());
         userRepository.delete(user);
     }
