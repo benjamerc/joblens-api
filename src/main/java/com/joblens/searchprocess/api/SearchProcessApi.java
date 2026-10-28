@@ -1,5 +1,8 @@
 package com.joblens.searchprocess.api;
 
+import java.util.Optional;
+import java.util.UUID;
+
 public interface SearchProcessApi {
 
     /**
@@ -7,4 +10,10 @@ public interface SearchProcessApi {
      * because a search process can reference a CV.
      */
     void deleteAllForUser(Long userId);
+
+    /**
+     * Finds the internal id of the user's search process with the given public id. Empty when it
+     * does not exist or belongs to another user.
+     */
+    Optional<Long> findOwnedSearchProcessIdByUser(UUID publicId, Long userId);
 }

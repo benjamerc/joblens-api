@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -95,6 +96,11 @@ public class SearchProcessService implements SearchProcessApi {
         // TODO: once the offer and configuration modules exist, delete the user's processes'
         //  related data here first, in the same order as in delete.
         searchProcessRepository.deleteAllByUserId(userId);
+    }
+
+    @Override
+    public Optional<Long> findOwnedSearchProcessIdByUser(UUID publicId, Long userId) {
+        return searchProcessRepository.findIdByPublicIdAndUserId(publicId, userId);
     }
 
     private SearchProcess findOwnedSearchProcess(AuthenticatedUser authenticatedUser, UUID publicId) {

@@ -14,6 +14,9 @@ public interface SearchProcessRepository extends JpaRepository<SearchProcess, Lo
 
     Optional<SearchProcess> findByPublicIdAndUserId(UUID publicId, Long userId);
 
+    @Query("select sp.id from SearchProcess sp where sp.publicId = :publicId and sp.userId = :userId")
+    Optional<Long> findIdByPublicIdAndUserId(@Param("publicId") UUID publicId, @Param("userId") Long userId);
+
     List<SearchProcess> findByUserIdOrderByCreatedAtDesc(Long userId);
 
     @Modifying(flushAutomatically = true)
