@@ -21,6 +21,9 @@ public interface CvRepository extends JpaRepository<Cv, Long> {
 
     Optional<Cv> findByPublicIdAndUserId(UUID publicId, Long userId);
 
+    @Query("select c.id from Cv c where c.publicId = :publicId and c.userId = :userId")
+    Optional<Long> findIdByPublicIdAndUserId(@Param("publicId") UUID publicId, @Param("userId") Long userId);
+
     @Query("select c.publicId from Cv c where c.id = :id")
     Optional<UUID> findPublicIdById(@Param("id") Long id);
 

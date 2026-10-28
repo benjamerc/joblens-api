@@ -104,7 +104,7 @@ public class CvService implements CvApi {
 
     @Override
     public Optional<Long> findOwnedCvIdByUser(UUID publicId, Long userId) {
-        return cvRepository.findByPublicIdAndUserId(publicId, userId).map(Cv::getId);
+        return cvRepository.findIdByPublicIdAndUserId(publicId, userId);
     }
 
     @Override
