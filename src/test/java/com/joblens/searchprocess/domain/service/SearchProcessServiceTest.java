@@ -149,8 +149,35 @@ class SearchProcessServiceTest {
         SearchProcessResponse response = searchProcessService.get(AUTHENTICATED_USER, searchProcess.getPublicId());
 
         assertThat(response).isEqualTo(new SearchProcessResponse(searchProcess.getPublicId(), NAME, DESCRIPTION,
-                SearchProcessStatus.PAUSED, CREATED_AT, UPDATED_AT));
+                SearchProcessStatus.PAUSED, null, CREATED_AT, UPDATED_AT));
         verify(searchProcessRepository).findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID);
+    }
+
+    @Test
+    void get_processWithCv_returnsCvPublicId() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        searchProcess.assignCv(7L);
+        UUID cvPublicId = UUID.randomUUID();
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+        when(cvApi.findPublicIdById(7L)).thenReturn(Optional.of(cvPublicId));
+
+        SearchProcessResponse response = searchProcessService.get(AUTHENTICATED_USER, searchProcess.getPublicId());
+
+        assertThat(response.cvPublicId()).isEqualTo(cvPublicId);
+        verify(cvApi).findPublicIdById(7L);
+    }
+
+    @Test
+    void get_processWithoutCv_returnsNullCvPublicIdWithoutCallingCvApi() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+
+        SearchProcessResponse response = searchProcessService.get(AUTHENTICATED_USER, searchProcess.getPublicId());
+
+        assertThat(response.cvPublicId()).isNull();
+        verifyNoInteractions(cvApi);
     }
 
     // Also covers another user's process: the lookup is scoped to the authenticated user's id.
@@ -324,12 +351,14 @@ class SearchProcessServiceTest {
         when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
                 .thenReturn(Optional.of(searchProcess));
         when(cvApi.findOwnedCvIdByUser(cvPublicId, USER_ID)).thenReturn(Optional.of(7L));
+        when(cvApi.findPublicIdById(7L)).thenReturn(Optional.of(cvPublicId));
 
         SearchProcessResponse response = searchProcessService.assignCv(AUTHENTICATED_USER,
                 searchProcess.getPublicId(), cvPublicId);
 
         assertThat(searchProcess.getCvId()).isEqualTo(7L);
         assertThat(response.publicId()).isEqualTo(searchProcess.getPublicId());
+        assertThat(response.cvPublicId()).isEqualTo(cvPublicId);
         verify(searchProcessRepository).findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID);
         verify(cvApi).findOwnedCvIdByUser(cvPublicId, USER_ID);
         verify(searchProcessRepository).flush();

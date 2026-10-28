@@ -31,6 +31,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -59,11 +60,14 @@ class SearchProcessControllerTest {
             {"name": "Backend jobs", "description": "Java backend roles in Madrid"}
             """;
     private static final SearchProcessResponse SEARCH_PROCESS_RESPONSE = new SearchProcessResponse(
-            SEARCH_PROCESS_ID, NAME, DESCRIPTION, SearchProcessStatus.ACTIVE,
+            SEARCH_PROCESS_ID, NAME, DESCRIPTION, SearchProcessStatus.ACTIVE, null,
             Instant.parse("2026-01-15T10:00:00Z"), Instant.parse("2026-01-15T10:00:00Z"));
     private static final SearchProcessResponse PAUSED_RESPONSE = new SearchProcessResponse(
-            SEARCH_PROCESS_ID, NAME, DESCRIPTION, SearchProcessStatus.PAUSED,
+            SEARCH_PROCESS_ID, NAME, DESCRIPTION, SearchProcessStatus.PAUSED, null,
             Instant.parse("2026-01-15T10:00:00Z"), Instant.parse("2026-01-20T12:30:00Z"));
+    private static final SearchProcessResponse ASSIGNED_CV_RESPONSE = new SearchProcessResponse(
+            SEARCH_PROCESS_ID, NAME, DESCRIPTION, SearchProcessStatus.ACTIVE, CV_ID,
+            Instant.parse("2026-01-15T10:00:00Z"), Instant.parse("2026-01-15T10:00:00Z"));
 
     @Autowired
     private MockMvc mockMvc;
@@ -92,6 +96,7 @@ class SearchProcessControllerTest {
                 .andExpect(jsonPath("$.name").value(NAME))
                 .andExpect(jsonPath("$.description").value(DESCRIPTION))
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.cvPublicId").value(nullValue()))
                 .andExpect(jsonPath("$.createdAt").value("2026-01-15T10:00:00Z"))
                 .andExpect(jsonPath("$.updatedAt").value("2026-01-15T10:00:00Z"));
 
@@ -167,7 +172,7 @@ class SearchProcessControllerTest {
     void list_severalProcesses_returns200WithProcessesInServiceOrder() throws Exception {
         UUID otherId = UUID.fromString("1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e");
         when(searchProcessService.list(AUTHENTICATED_USER)).thenReturn(List.of(SEARCH_PROCESS_RESPONSE,
-                new SearchProcessResponse(otherId, "Frontend jobs", null, SearchProcessStatus.PAUSED,
+                new SearchProcessResponse(otherId, "Frontend jobs", null, SearchProcessStatus.PAUSED, null,
                         Instant.parse("2026-01-10T08:00:00Z"), Instant.parse("2026-01-12T09:00:00Z"))));
 
         mockMvc.perform(authenticated(get("/search-processes")))
@@ -211,6 +216,7 @@ class SearchProcessControllerTest {
                 .andExpect(jsonPath("$.name").value(NAME))
                 .andExpect(jsonPath("$.description").value(DESCRIPTION))
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.cvPublicId").value(nullValue()))
                 .andExpect(jsonPath("$.createdAt").value("2026-01-15T10:00:00Z"))
                 .andExpect(jsonPath("$.updatedAt").value("2026-01-15T10:00:00Z"));
 
@@ -256,6 +262,7 @@ class SearchProcessControllerTest {
                 .andExpect(jsonPath("$.name").value(NAME))
                 .andExpect(jsonPath("$.description").value(DESCRIPTION))
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.cvPublicId").value(nullValue()))
                 .andExpect(jsonPath("$.createdAt").value("2026-01-15T10:00:00Z"))
                 .andExpect(jsonPath("$.updatedAt").value("2026-01-15T10:00:00Z"));
 
@@ -329,6 +336,7 @@ class SearchProcessControllerTest {
                 .andExpect(jsonPath("$.name").value(NAME))
                 .andExpect(jsonPath("$.description").value(DESCRIPTION))
                 .andExpect(jsonPath("$.status").value("PAUSED"))
+                .andExpect(jsonPath("$.cvPublicId").value(nullValue()))
                 .andExpect(jsonPath("$.createdAt").value("2026-01-15T10:00:00Z"))
                 .andExpect(jsonPath("$.updatedAt").value("2026-01-20T12:30:00Z"));
 
@@ -374,6 +382,7 @@ class SearchProcessControllerTest {
                 .andExpect(jsonPath("$.name").value(NAME))
                 .andExpect(jsonPath("$.description").value(DESCRIPTION))
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.cvPublicId").value(nullValue()))
                 .andExpect(jsonPath("$.createdAt").value("2026-01-15T10:00:00Z"))
                 .andExpect(jsonPath("$.updatedAt").value("2026-01-15T10:00:00Z"));
 
@@ -411,7 +420,7 @@ class SearchProcessControllerTest {
     @Test
     void assignCv_ownProcessAndCv_returns200WithProcessAndPassesUserPublicIdAndCvPublicId() throws Exception {
         when(searchProcessService.assignCv(AUTHENTICATED_USER, SEARCH_PROCESS_ID, CV_ID))
-                .thenReturn(SEARCH_PROCESS_RESPONSE);
+                .thenReturn(ASSIGNED_CV_RESPONSE);
 
         mockMvc.perform(authenticated(put(ASSIGN_CV_PATH)))
                 .andExpect(status().isOk())
@@ -420,6 +429,7 @@ class SearchProcessControllerTest {
                 .andExpect(jsonPath("$.name").value(NAME))
                 .andExpect(jsonPath("$.description").value(DESCRIPTION))
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.cvPublicId").value(CV_ID.toString()))
                 .andExpect(jsonPath("$.createdAt").value("2026-01-15T10:00:00Z"))
                 .andExpect(jsonPath("$.updatedAt").value("2026-01-15T10:00:00Z"));
 
