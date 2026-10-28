@@ -21,6 +21,7 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.unit.DataSize;
@@ -272,6 +273,29 @@ class CvServiceTest {
         assertThatThrownBy(() -> cvService.getFile(AUTHENTICATED_USER, cv.getPublicId()))
                 .isInstanceOf(FileStorageException.class)
                 .hasMessage("File not found");
+    }
+
+    // findOwnedCvIdByUser
+
+    @Test
+    void findOwnedCvIdByUser_ownCv_returnsInternalId() {
+        Cv cv = new Cv(USER_ID, FILE_NAME, TEXT, "stored-key.pdf");
+        ReflectionTestUtils.setField(cv, "id", 7L);
+        when(cvRepository.findByPublicIdAndUserId(cv.getPublicId(), USER_ID)).thenReturn(Optional.of(cv));
+
+        Optional<Long> cvId = cvService.findOwnedCvIdByUser(cv.getPublicId(), USER_ID);
+
+        assertThat(cvId).contains(7L);
+        verify(cvRepository).findByPublicIdAndUserId(cv.getPublicId(), USER_ID);
+    }
+
+    // Also covers another user's CV: the lookup is scoped to the given user's id.
+    @Test
+    void findOwnedCvIdByUser_cvNotFoundForUser_returnsEmpty() {
+        UUID publicId = UUID.randomUUID();
+        when(cvRepository.findByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.empty());
+
+        assertThat(cvService.findOwnedCvIdByUser(publicId, USER_ID)).isEmpty();
     }
 
     // deleteAllForUser
