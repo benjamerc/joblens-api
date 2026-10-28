@@ -1,8 +1,10 @@
 package com.joblens.searchprocess.domain.service;
 
 import com.joblens.authentication.api.AuthenticatedUser;
+import com.joblens.cv.api.CvApi;
 import com.joblens.searchprocess.domain.entity.SearchProcess;
 import com.joblens.searchprocess.domain.entity.SearchProcessStatus;
+import com.joblens.searchprocess.domain.exception.CvToAssignNotFoundException;
 import com.joblens.searchprocess.domain.exception.SearchProcessNotFoundException;
 import com.joblens.searchprocess.domain.repository.SearchProcessRepository;
 import com.joblens.searchprocess.web.dto.response.SearchProcessResponse;
@@ -27,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -42,11 +45,14 @@ class SearchProcessServiceTest {
     @Mock
     private SearchProcessRepository searchProcessRepository;
 
+    @Mock
+    private CvApi cvApi;
+
     private SearchProcessService searchProcessService;
 
     @BeforeEach
     void setUp() {
-        searchProcessService = new SearchProcessService(searchProcessRepository);
+        searchProcessService = new SearchProcessService(searchProcessRepository, cvApi);
     }
 
     // create
@@ -306,6 +312,69 @@ class SearchProcessServiceTest {
 
         assertThatThrownBy(() -> searchProcessService.resume(AUTHENTICATED_USER, publicId))
                 .isInstanceOf(SearchProcessNotFoundException.class);
+        verify(searchProcessRepository, never()).flush();
+    }
+
+    // assignCv
+
+    @Test
+    void assignCv_ownProcessAndOwnCv_assignsCvIdAndFlushes() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        UUID cvPublicId = UUID.randomUUID();
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+        when(cvApi.findOwnedCvIdByUser(cvPublicId, USER_ID)).thenReturn(Optional.of(7L));
+
+        SearchProcessResponse response = searchProcessService.assignCv(AUTHENTICATED_USER,
+                searchProcess.getPublicId(), cvPublicId);
+
+        assertThat(searchProcess.getCvId()).isEqualTo(7L);
+        assertThat(response.publicId()).isEqualTo(searchProcess.getPublicId());
+        verify(searchProcessRepository).findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID);
+        verify(cvApi).findOwnedCvIdByUser(cvPublicId, USER_ID);
+        verify(searchProcessRepository).flush();
+    }
+
+    @Test
+    void assignCv_processWithCv_replacesCvId() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        searchProcess.assignCv(7L);
+        UUID cvPublicId = UUID.randomUUID();
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+        when(cvApi.findOwnedCvIdByUser(cvPublicId, USER_ID)).thenReturn(Optional.of(8L));
+
+        searchProcessService.assignCv(AUTHENTICATED_USER, searchProcess.getPublicId(), cvPublicId);
+
+        assertThat(searchProcess.getCvId()).isEqualTo(8L);
+    }
+
+    // Also covers another user's process: the lookup is scoped to the authenticated user's id.
+    @Test
+    void assignCv_processNotFoundForUser_throwsSearchProcessNotFoundException() {
+        UUID publicId = UUID.randomUUID();
+        when(searchProcessRepository.findByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> searchProcessService.assignCv(AUTHENTICATED_USER, publicId, UUID.randomUUID()))
+                .isInstanceOf(SearchProcessNotFoundException.class);
+        verifyNoInteractions(cvApi);
+        verify(searchProcessRepository, never()).flush();
+    }
+
+    // Also covers another user's CV: the lookup is scoped to the authenticated user's id.
+    @Test
+    void assignCv_cvNotFoundForUser_throwsCvToAssignNotFoundExceptionAndKeepsCv() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        searchProcess.assignCv(7L);
+        UUID cvPublicId = UUID.randomUUID();
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+        when(cvApi.findOwnedCvIdByUser(cvPublicId, USER_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> searchProcessService.assignCv(AUTHENTICATED_USER, searchProcess.getPublicId(),
+                cvPublicId))
+                .isInstanceOf(CvToAssignNotFoundException.class);
+        assertThat(searchProcess.getCvId()).isEqualTo(7L);
         verify(searchProcessRepository, never()).flush();
     }
 

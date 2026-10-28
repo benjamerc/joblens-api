@@ -7,6 +7,7 @@ import com.joblens.infrastructure.exception.ErrorResponseFactory;
 import com.joblens.infrastructure.security.SecurityConfig;
 import com.joblens.infrastructure.security.SecurityErrorHandler;
 import com.joblens.searchprocess.domain.entity.SearchProcessStatus;
+import com.joblens.searchprocess.domain.exception.CvToAssignNotFoundException;
 import com.joblens.searchprocess.domain.exception.SearchProcessNotFoundException;
 import com.joblens.searchprocess.domain.service.SearchProcessService;
 import com.joblens.searchprocess.web.dto.response.SearchProcessResponse;
@@ -50,6 +51,8 @@ class SearchProcessControllerTest {
     private static final AuthenticatedUser AUTHENTICATED_USER =
             new AuthenticatedUser(42L, UUID.fromString("3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b"));
     private static final UUID SEARCH_PROCESS_ID = UUID.fromString("9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d");
+    private static final UUID CV_ID = UUID.fromString("5c4d3e2f-1a0b-4c9d-8e7f-6a5b4c3d2e1f");
+    private static final String ASSIGN_CV_PATH = "/search-processes/" + SEARCH_PROCESS_ID + "/cv/" + CV_ID;
     private static final String NAME = "Backend jobs";
     private static final String DESCRIPTION = "Java backend roles in Madrid";
     private static final String CREATE_JSON = """
@@ -399,6 +402,72 @@ class SearchProcessControllerTest {
     void resume_missingToken_returns401AccessTokenInvalid() throws Exception {
         expectUnauthorized(mockMvc.perform(post("/search-processes/" + SEARCH_PROCESS_ID + "/resume")),
                 "/search-processes/" + SEARCH_PROCESS_ID + "/resume");
+
+        verifyNoInteractions(searchProcessService);
+    }
+
+    // assignCv
+
+    @Test
+    void assignCv_ownProcessAndCv_returns200WithProcessAndPassesUserPublicIdAndCvPublicId() throws Exception {
+        when(searchProcessService.assignCv(AUTHENTICATED_USER, SEARCH_PROCESS_ID, CV_ID))
+                .thenReturn(SEARCH_PROCESS_RESPONSE);
+
+        mockMvc.perform(authenticated(put(ASSIGN_CV_PATH)))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.publicId").value(SEARCH_PROCESS_ID.toString()))
+                .andExpect(jsonPath("$.name").value(NAME))
+                .andExpect(jsonPath("$.description").value(DESCRIPTION))
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.createdAt").value("2026-01-15T10:00:00Z"))
+                .andExpect(jsonPath("$.updatedAt").value("2026-01-15T10:00:00Z"));
+
+        verify(searchProcessService).assignCv(AUTHENTICATED_USER, SEARCH_PROCESS_ID, CV_ID);
+    }
+
+    @Test
+    void assignCv_invalidPublicId_returns400InvalidRequestParameter() throws Exception {
+        String path = "/search-processes/not-a-uuid/cv/" + CV_ID;
+
+        expectError(mockMvc.perform(authenticated(put(path))), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", path);
+
+        verifyNoInteractions(searchProcessService);
+    }
+
+    @Test
+    void assignCv_invalidCvPublicId_returns400InvalidRequestParameter() throws Exception {
+        String path = "/search-processes/" + SEARCH_PROCESS_ID + "/cv/not-a-uuid";
+
+        expectError(mockMvc.perform(authenticated(put(path))), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", path);
+
+        verifyNoInteractions(searchProcessService);
+    }
+
+    @Test
+    void assignCv_processNotFound_returns404SearchProcessNotFound() throws Exception {
+        when(searchProcessService.assignCv(AUTHENTICATED_USER, SEARCH_PROCESS_ID, CV_ID))
+                .thenThrow(new SearchProcessNotFoundException());
+
+        expectError(mockMvc.perform(authenticated(put(ASSIGN_CV_PATH))), 404,
+                "SEARCH_PROCESS_NOT_FOUND", "Search process not found", ASSIGN_CV_PATH);
+    }
+
+    // Also covers another user's CV: the service reports both cases with the same exception.
+    @Test
+    void assignCv_cvNotFound_returns404CvNotFound() throws Exception {
+        when(searchProcessService.assignCv(AUTHENTICATED_USER, SEARCH_PROCESS_ID, CV_ID))
+                .thenThrow(new CvToAssignNotFoundException());
+
+        expectError(mockMvc.perform(authenticated(put(ASSIGN_CV_PATH))), 404,
+                "CV_NOT_FOUND", "CV not found", ASSIGN_CV_PATH);
+    }
+
+    @Test
+    void assignCv_missingToken_returns401AccessTokenInvalid() throws Exception {
+        expectUnauthorized(mockMvc.perform(put(ASSIGN_CV_PATH)), ASSIGN_CV_PATH);
 
         verifyNoInteractions(searchProcessService);
     }
