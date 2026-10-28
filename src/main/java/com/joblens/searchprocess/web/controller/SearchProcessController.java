@@ -67,6 +67,13 @@ public class SearchProcessController {
         return ResponseEntity.ok(searchProcessService.resume(authenticatedUser, publicId));
     }
 
+    @PutMapping("/{publicId}/cv/{cvPublicId}")
+    public ResponseEntity<SearchProcessResponse> assignCv(@AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+                                                          @PathVariable UUID publicId,
+                                                          @PathVariable UUID cvPublicId) {
+        return ResponseEntity.ok(searchProcessService.assignCv(authenticatedUser, publicId, cvPublicId));
+    }
+
     @DeleteMapping("/{publicId}")
     public ResponseEntity<Void> delete(@AuthenticationPrincipal AuthenticatedUser authenticatedUser,
                                        @PathVariable UUID publicId) {

@@ -1,8 +1,10 @@
 package com.joblens.searchprocess.domain.service;
 
 import com.joblens.authentication.api.AuthenticatedUser;
+import com.joblens.cv.api.CvApi;
 import com.joblens.searchprocess.api.SearchProcessApi;
 import com.joblens.searchprocess.domain.entity.SearchProcess;
+import com.joblens.searchprocess.domain.exception.CvToAssignNotFoundException;
 import com.joblens.searchprocess.domain.exception.SearchProcessNotFoundException;
 import com.joblens.searchprocess.domain.repository.SearchProcessRepository;
 import com.joblens.searchprocess.web.dto.response.SearchProcessResponse;
@@ -18,6 +20,7 @@ import java.util.UUID;
 public class SearchProcessService implements SearchProcessApi {
 
     private final SearchProcessRepository searchProcessRepository;
+    private final CvApi cvApi;
 
     public SearchProcessResponse create(AuthenticatedUser authenticatedUser, String name, String description) {
         SearchProcess savedSearchProcess = searchProcessRepository.save(
@@ -58,6 +61,17 @@ public class SearchProcessService implements SearchProcessApi {
     public SearchProcessResponse resume(AuthenticatedUser authenticatedUser, UUID publicId) {
         SearchProcess searchProcess = findOwnedSearchProcess(authenticatedUser, publicId);
         searchProcess.resume();
+        // The response needs the updatedAt that @UpdateTimestamp only generates at flush time.
+        searchProcessRepository.flush();
+        return toResponse(searchProcess);
+    }
+
+    @Transactional
+    public SearchProcessResponse assignCv(AuthenticatedUser authenticatedUser, UUID publicId, UUID cvPublicId) {
+        SearchProcess searchProcess = findOwnedSearchProcess(authenticatedUser, publicId);
+        Long cvId = cvApi.findOwnedCvIdByUser(cvPublicId, authenticatedUser.id())
+                .orElseThrow(CvToAssignNotFoundException::new);
+        searchProcess.assignCv(cvId);
         // The response needs the updatedAt that @UpdateTimestamp only generates at flush time.
         searchProcessRepository.flush();
         return toResponse(searchProcess);
