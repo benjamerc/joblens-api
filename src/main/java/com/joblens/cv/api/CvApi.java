@@ -16,4 +16,9 @@ public interface CvApi {
      * exist or belongs to another user.
      */
     Optional<Long> findOwnedCvIdByUser(UUID publicId, Long userId);
+
+    /**
+     * Finds the public id of the CV with the given internal id. Empty when it does not exist.
+     */
+    Optional<UUID> findPublicIdById(Long cvId);
 }

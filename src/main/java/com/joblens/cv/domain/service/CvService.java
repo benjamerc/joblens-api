@@ -107,6 +107,11 @@ public class CvService implements CvApi {
         return cvRepository.findByPublicIdAndUserId(publicId, userId).map(Cv::getId);
     }
 
+    @Override
+    public Optional<UUID> findPublicIdById(Long cvId) {
+        return cvRepository.findPublicIdById(cvId);
+    }
+
     private void deleteStoredFile(Long userId, String storageKey) {
         try {
             fileStorage.delete(storageKey);
