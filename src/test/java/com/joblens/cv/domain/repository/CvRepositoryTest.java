@@ -142,6 +142,25 @@ class CvRepositoryTest {
         assertThat(cvRepository.findByPublicIdAndUserId(othersCv.getPublicId(), owner)).isEmpty();
     }
 
+    // findPublicIdById
+
+    @Test
+    void findPublicIdById_existingCv_returnsPublicId() {
+        Long owner = persistUser("owner@example.com");
+        Cv cv = persistCv(owner, "a.pdf");
+        entityManager.clear();
+
+        assertThat(cvRepository.findPublicIdById(cv.getId())).contains(cv.getPublicId());
+    }
+
+    @Test
+    void findPublicIdById_unknownId_returnsEmpty() {
+        Long owner = persistUser("owner@example.com");
+        persistCv(owner, "a.pdf");
+
+        assertThat(cvRepository.findPublicIdById(-1L)).isEmpty();
+    }
+
     // deleteAllByUserId
 
     @Test

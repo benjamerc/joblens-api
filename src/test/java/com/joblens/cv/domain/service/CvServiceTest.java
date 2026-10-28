@@ -298,6 +298,24 @@ class CvServiceTest {
         assertThat(cvService.findOwnedCvIdByUser(publicId, USER_ID)).isEmpty();
     }
 
+    // findPublicIdById
+
+    @Test
+    void findPublicIdById_existingCv_returnsPublicId() {
+        UUID publicId = UUID.randomUUID();
+        when(cvRepository.findPublicIdById(7L)).thenReturn(Optional.of(publicId));
+
+        assertThat(cvService.findPublicIdById(7L)).contains(publicId);
+        verify(cvRepository).findPublicIdById(7L);
+    }
+
+    @Test
+    void findPublicIdById_cvNotFound_returnsEmpty() {
+        when(cvRepository.findPublicIdById(7L)).thenReturn(Optional.empty());
+
+        assertThat(cvService.findPublicIdById(7L)).isEmpty();
+    }
+
     // deleteAllForUser
 
     @Test
