@@ -110,11 +110,15 @@ public class SearchProcessService implements SearchProcessApi {
     }
 
     private SearchProcessResponse toResponse(SearchProcess searchProcess) {
+        Long cvId = searchProcess.getCvId();
+        // A missing CV is not expected: the cv_id foreign key guarantees it exists.
+        UUID cvPublicId = cvId == null ? null : cvApi.findPublicIdById(cvId).orElse(null);
         return new SearchProcessResponse(
                 searchProcess.getPublicId(),
                 searchProcess.getName(),
                 searchProcess.getDescription(),
                 searchProcess.getStatus(),
+                cvPublicId,
                 searchProcess.getCreatedAt(),
                 searchProcess.getUpdatedAt());
     }
