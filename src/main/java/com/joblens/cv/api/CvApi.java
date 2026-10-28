@@ -1,5 +1,8 @@
 package com.joblens.cv.api;
 
+import java.util.Optional;
+import java.util.UUID;
+
 public interface CvApi {
 
     /**
@@ -7,4 +10,10 @@ public interface CvApi {
      * failures there are logged and never thrown.
      */
     void deleteAllForUser(Long userId);
+
+    /**
+     * Finds the internal id of the user's CV with the given public id. Empty when it does not
+     * exist or belongs to another user.
+     */
+    Optional<Long> findOwnedCvIdByUser(UUID publicId, Long userId);
 }

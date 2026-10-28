@@ -22,6 +22,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Slf4j
@@ -99,6 +100,11 @@ public class CvService implements CvApi {
                 storageKeys.forEach(storageKey -> deleteStoredFile(userId, storageKey));
             }
         });
+    }
+
+    @Override
+    public Optional<Long> findOwnedCvIdByUser(UUID publicId, Long userId) {
+        return cvRepository.findByPublicIdAndUserId(publicId, userId).map(Cv::getId);
     }
 
     private void deleteStoredFile(Long userId, String storageKey) {
