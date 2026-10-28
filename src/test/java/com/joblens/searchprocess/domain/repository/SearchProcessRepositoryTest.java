@@ -99,6 +99,27 @@ class SearchProcessRepositoryTest {
         assertThat(searchProcessRepository.findByPublicIdAndUserId(othersProcess.getPublicId(), owner)).isEmpty();
     }
 
+    // findIdByPublicIdAndUserId
+
+    @Test
+    void findIdByPublicIdAndUserId_owner_returnsId() {
+        Long owner = persistUser("owner@example.com");
+        SearchProcess searchProcess = persistSearchProcess(owner, "Backend jobs");
+        entityManager.clear();
+
+        assertThat(searchProcessRepository.findIdByPublicIdAndUserId(searchProcess.getPublicId(), owner))
+                .contains(searchProcess.getId());
+    }
+
+    @Test
+    void findIdByPublicIdAndUserId_otherUsersProcess_returnsEmpty() {
+        Long owner = persistUser("owner@example.com");
+        Long other = persistUser("other@example.com");
+        SearchProcess othersProcess = persistSearchProcess(other, "Backend jobs");
+
+        assertThat(searchProcessRepository.findIdByPublicIdAndUserId(othersProcess.getPublicId(), owner)).isEmpty();
+    }
+
     // deleteAllByUserId
 
     @Test

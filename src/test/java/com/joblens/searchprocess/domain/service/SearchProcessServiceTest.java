@@ -441,6 +441,28 @@ class SearchProcessServiceTest {
         verify(searchProcessRepository).deleteAllByUserId(USER_ID);
     }
 
+    // findOwnedSearchProcessIdByUser
+
+    @Test
+    void findOwnedSearchProcessIdByUser_ownProcess_returnsInternalId() {
+        UUID publicId = UUID.randomUUID();
+        when(searchProcessRepository.findIdByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.of(7L));
+
+        Optional<Long> searchProcessId = searchProcessService.findOwnedSearchProcessIdByUser(publicId, USER_ID);
+
+        assertThat(searchProcessId).contains(7L);
+        verify(searchProcessRepository).findIdByPublicIdAndUserId(publicId, USER_ID);
+    }
+
+    // Also covers another user's process: the lookup is scoped to the given user's id.
+    @Test
+    void findOwnedSearchProcessIdByUser_processNotFoundForUser_returnsEmpty() {
+        UUID publicId = UUID.randomUUID();
+        when(searchProcessRepository.findIdByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.empty());
+
+        assertThat(searchProcessService.findOwnedSearchProcessIdByUser(publicId, USER_ID)).isEmpty();
+    }
+
     private SearchProcess captureSavedSearchProcess() {
         ArgumentCaptor<SearchProcess> captor = ArgumentCaptor.forClass(SearchProcess.class);
         verify(searchProcessRepository).save(captor.capture());
