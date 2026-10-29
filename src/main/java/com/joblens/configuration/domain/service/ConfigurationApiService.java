@@ -4,7 +4,9 @@ import com.joblens.configuration.api.ConfigurationApi;
 import com.joblens.configuration.domain.repository.ConfigurationRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -21,6 +23,12 @@ import java.util.UUID;
 public class ConfigurationApiService implements ConfigurationApi {
 
     private final ConfigurationRepository configurationRepository;
+
+    @Override
+    @Transactional
+    public void deleteAllForSearchProcesses(Collection<Long> searchProcessIds) {
+        configurationRepository.deleteAllBySearchProcessIds(searchProcessIds);
+    }
 
     @Override
     public Optional<Long> findOwnedConfigurationIdBySearchProcess(UUID publicId, Long searchProcessId) {
