@@ -7,6 +7,7 @@ import com.joblens.infrastructure.exception.ErrorResponseFactory;
 import com.joblens.infrastructure.security.SecurityConfig;
 import com.joblens.infrastructure.security.SecurityErrorHandler;
 import com.joblens.searchprocess.domain.entity.SearchProcessStatus;
+import com.joblens.searchprocess.domain.exception.ConfigurationToAssignNotFoundException;
 import com.joblens.searchprocess.domain.exception.CvToAssignNotFoundException;
 import com.joblens.searchprocess.domain.exception.SearchProcessNotFoundException;
 import com.joblens.searchprocess.domain.service.SearchProcessService;
@@ -54,6 +55,9 @@ class SearchProcessControllerTest {
     private static final UUID SEARCH_PROCESS_ID = UUID.fromString("9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d");
     private static final UUID CV_ID = UUID.fromString("5c4d3e2f-1a0b-4c9d-8e7f-6a5b4c3d2e1f");
     private static final String ASSIGN_CV_PATH = "/search-processes/" + SEARCH_PROCESS_ID + "/cv/" + CV_ID;
+    private static final UUID CONFIGURATION_ID = UUID.fromString("7e6f5a4b-3c2d-4e1f-9a0b-8c7d6e5f4a3b");
+    private static final String ASSIGN_CONFIGURATION_PATH =
+            "/search-processes/" + SEARCH_PROCESS_ID + "/configuration/" + CONFIGURATION_ID;
     private static final String NAME = "Backend jobs";
     private static final String DESCRIPTION = "Java backend roles in Madrid";
     private static final String CREATE_JSON = """
@@ -478,6 +482,74 @@ class SearchProcessControllerTest {
     @Test
     void assignCv_missingToken_returns401AccessTokenInvalid() throws Exception {
         expectUnauthorized(mockMvc.perform(put(ASSIGN_CV_PATH)), ASSIGN_CV_PATH);
+
+        verifyNoInteractions(searchProcessService);
+    }
+
+    // assignConfiguration
+
+    @Test
+    void assignConfiguration_ownProcessAndConfiguration_returns200WithProcessAndPassesUserPublicIdAndConfigurationPublicId()
+            throws Exception {
+        when(searchProcessService.assignConfiguration(AUTHENTICATED_USER, SEARCH_PROCESS_ID, CONFIGURATION_ID))
+                .thenReturn(SEARCH_PROCESS_RESPONSE);
+
+        mockMvc.perform(authenticated(put(ASSIGN_CONFIGURATION_PATH)))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.publicId").value(SEARCH_PROCESS_ID.toString()))
+                .andExpect(jsonPath("$.name").value(NAME))
+                .andExpect(jsonPath("$.description").value(DESCRIPTION))
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.cvPublicId").value(nullValue()))
+                .andExpect(jsonPath("$.createdAt").value("2026-01-15T10:00:00Z"))
+                .andExpect(jsonPath("$.updatedAt").value("2026-01-15T10:00:00Z"));
+
+        verify(searchProcessService).assignConfiguration(AUTHENTICATED_USER, SEARCH_PROCESS_ID, CONFIGURATION_ID);
+    }
+
+    @Test
+    void assignConfiguration_invalidPublicId_returns400InvalidRequestParameter() throws Exception {
+        String path = "/search-processes/not-a-uuid/configuration/" + CONFIGURATION_ID;
+
+        expectError(mockMvc.perform(authenticated(put(path))), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", path);
+
+        verifyNoInteractions(searchProcessService);
+    }
+
+    @Test
+    void assignConfiguration_invalidConfigurationPublicId_returns400InvalidRequestParameter() throws Exception {
+        String path = "/search-processes/" + SEARCH_PROCESS_ID + "/configuration/not-a-uuid";
+
+        expectError(mockMvc.perform(authenticated(put(path))), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", path);
+
+        verifyNoInteractions(searchProcessService);
+    }
+
+    @Test
+    void assignConfiguration_processNotFound_returns404SearchProcessNotFound() throws Exception {
+        when(searchProcessService.assignConfiguration(AUTHENTICATED_USER, SEARCH_PROCESS_ID, CONFIGURATION_ID))
+                .thenThrow(new SearchProcessNotFoundException());
+
+        expectError(mockMvc.perform(authenticated(put(ASSIGN_CONFIGURATION_PATH))), 404,
+                "SEARCH_PROCESS_NOT_FOUND", "Search process not found", ASSIGN_CONFIGURATION_PATH);
+    }
+
+    // Also covers another process's configuration: the service reports both cases with the same exception.
+    @Test
+    void assignConfiguration_configurationNotFound_returns404ConfigurationNotFound() throws Exception {
+        when(searchProcessService.assignConfiguration(AUTHENTICATED_USER, SEARCH_PROCESS_ID, CONFIGURATION_ID))
+                .thenThrow(new ConfigurationToAssignNotFoundException());
+
+        expectError(mockMvc.perform(authenticated(put(ASSIGN_CONFIGURATION_PATH))), 404,
+                "CONFIGURATION_NOT_FOUND", "Configuration not found", ASSIGN_CONFIGURATION_PATH);
+    }
+
+    @Test
+    void assignConfiguration_missingToken_returns401AccessTokenInvalid() throws Exception {
+        expectUnauthorized(mockMvc.perform(put(ASSIGN_CONFIGURATION_PATH)), ASSIGN_CONFIGURATION_PATH);
 
         verifyNoInteractions(searchProcessService);
     }

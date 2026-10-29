@@ -1,9 +1,11 @@
 package com.joblens.searchprocess.domain.service;
 
 import com.joblens.authentication.api.AuthenticatedUser;
+import com.joblens.configuration.api.ConfigurationApi;
 import com.joblens.cv.api.CvApi;
 import com.joblens.searchprocess.domain.entity.SearchProcess;
 import com.joblens.searchprocess.domain.entity.SearchProcessStatus;
+import com.joblens.searchprocess.domain.exception.ConfigurationToAssignNotFoundException;
 import com.joblens.searchprocess.domain.exception.CvToAssignNotFoundException;
 import com.joblens.searchprocess.domain.exception.SearchProcessNotFoundException;
 import com.joblens.searchprocess.domain.repository.SearchProcessRepository;
@@ -36,6 +38,7 @@ import static org.mockito.Mockito.when;
 class SearchProcessServiceTest {
 
     private static final long USER_ID = 42L;
+    private static final long SEARCH_PROCESS_ID = 3L;
     private static final AuthenticatedUser AUTHENTICATED_USER = new AuthenticatedUser(USER_ID, UUID.randomUUID());
     private static final String NAME = "Backend jobs";
     private static final String DESCRIPTION = "Java backend roles in Madrid";
@@ -48,11 +51,14 @@ class SearchProcessServiceTest {
     @Mock
     private CvApi cvApi;
 
+    @Mock
+    private ConfigurationApi configurationApi;
+
     private SearchProcessService searchProcessService;
 
     @BeforeEach
     void setUp() {
-        searchProcessService = new SearchProcessService(searchProcessRepository, cvApi);
+        searchProcessService = new SearchProcessService(searchProcessRepository, cvApi, configurationApi);
     }
 
     // create
@@ -407,6 +413,74 @@ class SearchProcessServiceTest {
         verify(searchProcessRepository, never()).flush();
     }
 
+    // assignConfiguration
+
+    @Test
+    void assignConfiguration_ownProcessAndProcessConfiguration_assignsConfigurationIdAndFlushes() {
+        SearchProcess searchProcess = persistedSearchProcess();
+        UUID configurationPublicId = UUID.randomUUID();
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+        when(configurationApi.findOwnedConfigurationIdBySearchProcess(configurationPublicId, SEARCH_PROCESS_ID))
+                .thenReturn(Optional.of(11L));
+
+        SearchProcessResponse response = searchProcessService.assignConfiguration(AUTHENTICATED_USER,
+                searchProcess.getPublicId(), configurationPublicId);
+
+        assertThat(searchProcess.getCurrentConfigurationId()).isEqualTo(11L);
+        assertThat(response.publicId()).isEqualTo(searchProcess.getPublicId());
+        verify(searchProcessRepository).findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID);
+        verify(configurationApi).findOwnedConfigurationIdBySearchProcess(configurationPublicId, SEARCH_PROCESS_ID);
+        verify(searchProcessRepository).flush();
+    }
+
+    @Test
+    void assignConfiguration_processWithConfiguration_replacesConfigurationId() {
+        SearchProcess searchProcess = persistedSearchProcess();
+        searchProcess.assignConfiguration(11L);
+        UUID configurationPublicId = UUID.randomUUID();
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+        when(configurationApi.findOwnedConfigurationIdBySearchProcess(configurationPublicId, SEARCH_PROCESS_ID))
+                .thenReturn(Optional.of(12L));
+
+        searchProcessService.assignConfiguration(AUTHENTICATED_USER, searchProcess.getPublicId(),
+                configurationPublicId);
+
+        assertThat(searchProcess.getCurrentConfigurationId()).isEqualTo(12L);
+    }
+
+    // Also covers another user's process: the lookup is scoped to the authenticated user's id.
+    @Test
+    void assignConfiguration_processNotFoundForUser_throwsSearchProcessNotFoundException() {
+        UUID publicId = UUID.randomUUID();
+        when(searchProcessRepository.findByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> searchProcessService.assignConfiguration(AUTHENTICATED_USER, publicId,
+                UUID.randomUUID()))
+                .isInstanceOf(SearchProcessNotFoundException.class);
+        verifyNoInteractions(configurationApi);
+        verify(searchProcessRepository, never()).flush();
+    }
+
+    // Also covers another process's configuration: the lookup is scoped to the search process's id.
+    @Test
+    void assignConfiguration_configurationNotFoundForProcess_throwsConfigurationToAssignNotFoundExceptionAndKeepsConfiguration() {
+        SearchProcess searchProcess = persistedSearchProcess();
+        searchProcess.assignConfiguration(11L);
+        UUID configurationPublicId = UUID.randomUUID();
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+        when(configurationApi.findOwnedConfigurationIdBySearchProcess(configurationPublicId, SEARCH_PROCESS_ID))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> searchProcessService.assignConfiguration(AUTHENTICATED_USER,
+                searchProcess.getPublicId(), configurationPublicId))
+                .isInstanceOf(ConfigurationToAssignNotFoundException.class);
+        assertThat(searchProcess.getCurrentConfigurationId()).isEqualTo(11L);
+        verify(searchProcessRepository, never()).flush();
+    }
+
     // delete
 
     @Test
@@ -461,6 +535,13 @@ class SearchProcessServiceTest {
         when(searchProcessRepository.findIdByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.empty());
 
         assertThat(searchProcessService.findOwnedSearchProcessIdByUser(publicId, USER_ID)).isEmpty();
+    }
+
+    // The configuration lookup is scoped to the process's internal id, which only the database assigns.
+    private SearchProcess persistedSearchProcess() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        ReflectionTestUtils.setField(searchProcess, "id", SEARCH_PROCESS_ID);
+        return searchProcess;
     }
 
     private SearchProcess captureSavedSearchProcess() {
