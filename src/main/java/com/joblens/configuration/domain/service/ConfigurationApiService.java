@@ -26,4 +26,9 @@ public class ConfigurationApiService implements ConfigurationApi {
     public Optional<Long> findOwnedConfigurationIdBySearchProcess(UUID publicId, Long searchProcessId) {
         return configurationRepository.findIdByPublicIdAndSearchProcessId(publicId, searchProcessId);
     }
+
+    @Override
+    public Optional<UUID> findPublicIdById(Long configurationId) {
+        return configurationRepository.findPublicIdById(configurationId);
+    }
 }

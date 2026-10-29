@@ -10,4 +10,9 @@ public interface ConfigurationApi {
      * when it does not exist or belongs to another search process.
      */
     Optional<Long> findOwnedConfigurationIdBySearchProcess(UUID publicId, Long searchProcessId);
+
+    /**
+     * Finds the public id of the configuration with the given internal id. Empty when it does not exist.
+     */
+    Optional<UUID> findPublicIdById(Long configurationId);
 }
