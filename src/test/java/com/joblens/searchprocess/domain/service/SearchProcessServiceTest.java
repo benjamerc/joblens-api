@@ -155,7 +155,7 @@ class SearchProcessServiceTest {
         SearchProcessResponse response = searchProcessService.get(AUTHENTICATED_USER, searchProcess.getPublicId());
 
         assertThat(response).isEqualTo(new SearchProcessResponse(searchProcess.getPublicId(), NAME, DESCRIPTION,
-                SearchProcessStatus.PAUSED, null, CREATED_AT, UPDATED_AT));
+                SearchProcessStatus.PAUSED, null, null, CREATED_AT, UPDATED_AT));
         verify(searchProcessRepository).findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID);
     }
 
@@ -184,6 +184,33 @@ class SearchProcessServiceTest {
 
         assertThat(response.cvPublicId()).isNull();
         verifyNoInteractions(cvApi);
+    }
+
+    @Test
+    void get_processWithCurrentConfiguration_returnsCurrentConfigurationPublicId() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        searchProcess.assignConfiguration(11L);
+        UUID configurationPublicId = UUID.randomUUID();
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+        when(configurationApi.findPublicIdById(11L)).thenReturn(Optional.of(configurationPublicId));
+
+        SearchProcessResponse response = searchProcessService.get(AUTHENTICATED_USER, searchProcess.getPublicId());
+
+        assertThat(response.currentConfigurationPublicId()).isEqualTo(configurationPublicId);
+        verify(configurationApi).findPublicIdById(11L);
+    }
+
+    @Test
+    void get_processWithoutCurrentConfiguration_returnsNullCurrentConfigurationPublicIdWithoutCallingConfigurationApi() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+
+        SearchProcessResponse response = searchProcessService.get(AUTHENTICATED_USER, searchProcess.getPublicId());
+
+        assertThat(response.currentConfigurationPublicId()).isNull();
+        verifyNoInteractions(configurationApi);
     }
 
     // Also covers another user's process: the lookup is scoped to the authenticated user's id.
@@ -423,12 +450,14 @@ class SearchProcessServiceTest {
                 .thenReturn(Optional.of(searchProcess));
         when(configurationApi.findOwnedConfigurationIdBySearchProcess(configurationPublicId, SEARCH_PROCESS_ID))
                 .thenReturn(Optional.of(11L));
+        when(configurationApi.findPublicIdById(11L)).thenReturn(Optional.of(configurationPublicId));
 
         SearchProcessResponse response = searchProcessService.assignConfiguration(AUTHENTICATED_USER,
                 searchProcess.getPublicId(), configurationPublicId);
 
         assertThat(searchProcess.getCurrentConfigurationId()).isEqualTo(11L);
         assertThat(response.publicId()).isEqualTo(searchProcess.getPublicId());
+        assertThat(response.currentConfigurationPublicId()).isEqualTo(configurationPublicId);
         verify(searchProcessRepository).findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID);
         verify(configurationApi).findOwnedConfigurationIdBySearchProcess(configurationPublicId, SEARCH_PROCESS_ID);
         verify(searchProcessRepository).flush();
