@@ -1,9 +1,11 @@
 package com.joblens.searchprocess.domain.service;
 
 import com.joblens.authentication.api.AuthenticatedUser;
+import com.joblens.configuration.api.ConfigurationApi;
 import com.joblens.cv.api.CvApi;
 import com.joblens.searchprocess.api.SearchProcessApi;
 import com.joblens.searchprocess.domain.entity.SearchProcess;
+import com.joblens.searchprocess.domain.exception.ConfigurationToAssignNotFoundException;
 import com.joblens.searchprocess.domain.exception.CvToAssignNotFoundException;
 import com.joblens.searchprocess.domain.exception.SearchProcessNotFoundException;
 import com.joblens.searchprocess.domain.repository.SearchProcessRepository;
@@ -22,6 +24,7 @@ public class SearchProcessService implements SearchProcessApi {
 
     private final SearchProcessRepository searchProcessRepository;
     private final CvApi cvApi;
+    private final ConfigurationApi configurationApi;
 
     public SearchProcessResponse create(AuthenticatedUser authenticatedUser, String name, String description) {
         SearchProcess savedSearchProcess = searchProcessRepository.save(
@@ -73,6 +76,19 @@ public class SearchProcessService implements SearchProcessApi {
         Long cvId = cvApi.findOwnedCvIdByUser(cvPublicId, authenticatedUser.id())
                 .orElseThrow(CvToAssignNotFoundException::new);
         searchProcess.assignCv(cvId);
+        // The response needs the updatedAt that @UpdateTimestamp only generates at flush time.
+        searchProcessRepository.flush();
+        return toResponse(searchProcess);
+    }
+
+    @Transactional
+    public SearchProcessResponse assignConfiguration(AuthenticatedUser authenticatedUser, UUID publicId,
+                                                     UUID configurationPublicId) {
+        SearchProcess searchProcess = findOwnedSearchProcess(authenticatedUser, publicId);
+        Long configurationId = configurationApi
+                .findOwnedConfigurationIdBySearchProcess(configurationPublicId, searchProcess.getId())
+                .orElseThrow(ConfigurationToAssignNotFoundException::new);
+        searchProcess.assignConfiguration(configurationId);
         // The response needs the updatedAt that @UpdateTimestamp only generates at flush time.
         searchProcessRepository.flush();
         return toResponse(searchProcess);
