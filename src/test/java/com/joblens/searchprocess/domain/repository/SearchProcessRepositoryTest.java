@@ -120,6 +120,55 @@ class SearchProcessRepositoryTest {
         assertThat(searchProcessRepository.findIdByPublicIdAndUserId(othersProcess.getPublicId(), owner)).isEmpty();
     }
 
+    // findIdsByUserId
+
+    @Test
+    void findIdsByUserId_processesOfSeveralUsers_returnsOnlyThatUsersIds() {
+        Long owner = persistUser("owner@example.com");
+        Long other = persistUser("other@example.com");
+        SearchProcess backend = persistSearchProcess(owner, "Backend jobs");
+        SearchProcess frontend = persistSearchProcess(owner, "Frontend jobs");
+        persistSearchProcess(other, "Data jobs");
+        entityManager.clear();
+
+        assertThat(searchProcessRepository.findIdsByUserId(owner))
+                .containsExactlyInAnyOrder(backend.getId(), frontend.getId());
+    }
+
+    @Test
+    void findIdsByUserId_userWithoutProcesses_returnsEmpty() {
+        Long withoutProcesses = persistUser("owner@example.com");
+        Long other = persistUser("other@example.com");
+        persistSearchProcess(other, "Backend jobs");
+
+        assertThat(searchProcessRepository.findIdsByUserId(withoutProcesses)).isEmpty();
+    }
+
+    // clearCurrentConfigurationByUserId
+
+    @Test
+    void clearCurrentConfigurationByUserId_processesOfSeveralUsers_clearsOnlyThatUsersProcesses() {
+        Long owner = persistUser("owner@example.com");
+        Long other = persistUser("other@example.com");
+        SearchProcess backend = persistSearchProcess(owner, "Backend jobs");
+        SearchProcess frontend = persistSearchProcess(owner, "Frontend jobs");
+        SearchProcess othersProcess = persistSearchProcess(other, "Data jobs");
+        setCurrentConfiguration(backend, persistConfiguration(backend));
+        setCurrentConfiguration(frontend, persistConfiguration(frontend));
+        Long othersConfiguration = persistConfiguration(othersProcess);
+        setCurrentConfiguration(othersProcess, othersConfiguration);
+
+        searchProcessRepository.clearCurrentConfigurationByUserId(owner);
+        entityManager.clear();
+
+        assertThat(searchProcessRepository.findById(backend.getId()).orElseThrow().getCurrentConfigurationId())
+                .isNull();
+        assertThat(searchProcessRepository.findById(frontend.getId()).orElseThrow().getCurrentConfigurationId())
+                .isNull();
+        assertThat(searchProcessRepository.findById(othersProcess.getId()).orElseThrow().getCurrentConfigurationId())
+                .isEqualTo(othersConfiguration);
+    }
+
     // deleteAllByUserId
 
     @Test
@@ -162,6 +211,27 @@ class SearchProcessRepositoryTest {
 
     private SearchProcess persistSearchProcess(Long userId, String name) {
         return entityManager.persistAndFlush(new SearchProcess(userId, name, DESCRIPTION));
+    }
+
+    // Inserted with SQL so this module's tests don't depend on the configuration module's Configuration entity.
+    private Long persistConfiguration(SearchProcess searchProcess) {
+        Number id = (Number) entityManager.getEntityManager()
+                .createNativeQuery("""
+                        insert into configuration (public_id, name, job_position, search_process_id, created_at)
+                        values (:publicId, 'Backend search', 'Java developer', :searchProcessId, now())
+                        returning id""")
+                .setParameter("publicId", UUID.randomUUID())
+                .setParameter("searchProcessId", searchProcess.getId())
+                .getSingleResult();
+        return id.longValue();
+    }
+
+    private void setCurrentConfiguration(SearchProcess searchProcess, Long configurationId) {
+        entityManager.getEntityManager()
+                .createNativeQuery("update search_process set current_configuration_id = :configurationId where id = :id")
+                .setParameter("configurationId", configurationId)
+                .setParameter("id", searchProcess.getId())
+                .executeUpdate();
     }
 
     private void setCreatedAt(SearchProcess searchProcess, Instant createdAt) {

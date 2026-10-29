@@ -552,10 +552,28 @@ class SearchProcessServiceTest {
     // deleteAllForUser
 
     @Test
-    void deleteAllForUser_anyUser_deletesThatUsersProcesses() {
+    void deleteAllForUser_userWithProcesses_clearsCurrentConfigurationsDeletesConfigurationsThenProcesses() {
+        List<Long> searchProcessIds = List.of(SEARCH_PROCESS_ID, 8L);
+        when(searchProcessRepository.findIdsByUserId(USER_ID)).thenReturn(searchProcessIds);
+
         searchProcessService.deleteAllForUser(USER_ID);
 
-        verify(searchProcessRepository).deleteAllByUserId(USER_ID);
+        InOrder inOrder = inOrder(searchProcessRepository, configurationApi);
+        inOrder.verify(searchProcessRepository).clearCurrentConfigurationByUserId(USER_ID);
+        inOrder.verify(configurationApi).deleteAllForSearchProcesses(searchProcessIds);
+        inOrder.verify(searchProcessRepository).deleteAllByUserId(USER_ID);
+    }
+
+    @Test
+    void deleteAllForUser_userWithoutProcesses_runsSameStepsWithNoIds() {
+        when(searchProcessRepository.findIdsByUserId(USER_ID)).thenReturn(List.of());
+
+        searchProcessService.deleteAllForUser(USER_ID);
+
+        InOrder inOrder = inOrder(searchProcessRepository, configurationApi);
+        inOrder.verify(searchProcessRepository).clearCurrentConfigurationByUserId(USER_ID);
+        inOrder.verify(configurationApi).deleteAllForSearchProcesses(List.of());
+        inOrder.verify(searchProcessRepository).deleteAllByUserId(USER_ID);
     }
 
     // findOwnedSearchProcessIdByUser
