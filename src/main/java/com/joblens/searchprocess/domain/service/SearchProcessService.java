@@ -135,11 +135,17 @@ public class SearchProcessService implements SearchProcessApi {
         Long cvId = searchProcess.getCvId();
         // A missing CV is not expected: the cv_id foreign key guarantees it exists.
         UUID cvPublicId = cvId == null ? null : cvApi.findPublicIdById(cvId).orElse(null);
+        Long currentConfigurationId = searchProcess.getCurrentConfigurationId();
+        // A missing configuration is not expected: the current_configuration_id foreign key guarantees it exists.
+        UUID currentConfigurationPublicId = currentConfigurationId == null
+                ? null
+                : configurationApi.findPublicIdById(currentConfigurationId).orElse(null);
         return new SearchProcessResponse(
                 searchProcess.getPublicId(),
                 searchProcess.getName(),
                 searchProcess.getDescription(),
                 searchProcess.getStatus(),
+                currentConfigurationPublicId,
                 cvPublicId,
                 searchProcess.getCreatedAt(),
                 searchProcess.getUpdatedAt());

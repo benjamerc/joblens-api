@@ -10,6 +10,7 @@ public record SearchProcessResponse(
         String name,
         String description,
         SearchProcessStatus status,
+        UUID currentConfigurationPublicId,
         UUID cvPublicId,
         Instant createdAt,
         Instant updatedAt
