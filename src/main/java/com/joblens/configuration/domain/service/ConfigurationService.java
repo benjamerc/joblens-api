@@ -1,0 +1,62 @@
+package com.joblens.configuration.domain.service;
+
+import com.joblens.authentication.api.AuthenticatedUser;
+import com.joblens.configuration.domain.entity.Configuration;
+import com.joblens.configuration.domain.entity.WorkMode;
+import com.joblens.configuration.domain.exception.SearchProcessForConfigurationNotFoundException;
+import com.joblens.configuration.domain.repository.ConfigurationRepository;
+import com.joblens.configuration.web.dto.response.ConfigurationResponse;
+import com.joblens.searchprocess.api.SearchProcessApi;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class ConfigurationService {
+
+    private final ConfigurationRepository configurationRepository;
+    private final SearchProcessApi searchProcessApi;
+
+    public ConfigurationResponse create(AuthenticatedUser authenticatedUser, UUID searchProcessPublicId, String name,
+                                        String description, String jobPosition, String excludedKeywords,
+                                        String technologies, String experience, String location,
+                                        WorkMode workMode) {
+        Long searchProcessId = searchProcessApi
+                .findOwnedSearchProcessIdByUser(searchProcessPublicId, authenticatedUser.id())
+                .orElseThrow(SearchProcessForConfigurationNotFoundException::new);
+        Configuration savedConfiguration = configurationRepository.save(new Configuration(
+                searchProcessId,
+                name.strip(),
+                normalizeOptional(description),
+                jobPosition.strip(),
+                normalizeOptional(excludedKeywords),
+                normalizeOptional(technologies),
+                normalizeOptional(experience),
+                normalizeOptional(location),
+                workMode));
+        return toResponse(savedConfiguration);
+    }
+
+    private String normalizeOptional(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.strip();
+    }
+
+    private ConfigurationResponse toResponse(Configuration configuration) {
+        return new ConfigurationResponse(
+                configuration.getPublicId(),
+                configuration.getName(),
+                configuration.getDescription(),
+                configuration.getJobPosition(),
+                configuration.getExcludedKeywords(),
+                configuration.getTechnologies(),
+                configuration.getExperience(),
+                configuration.getLocation(),
+                configuration.getWorkMode(),
+                configuration.getCreatedAt());
+    }
+}
