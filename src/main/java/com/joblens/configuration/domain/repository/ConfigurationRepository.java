@@ -2,6 +2,15 @@ package com.joblens.configuration.domain.repository;
 
 import com.joblens.configuration.domain.entity.Configuration;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.Optional;
+import java.util.UUID;
 
 public interface ConfigurationRepository extends JpaRepository<Configuration, Long> {
+
+    @Query("select c.id from Configuration c where c.publicId = :publicId and c.searchProcessId = :searchProcessId")
+    Optional<Long> findIdByPublicIdAndSearchProcessId(@Param("publicId") UUID publicId,
+                                                      @Param("searchProcessId") Long searchProcessId);
 }

@@ -1,0 +1,29 @@
+package com.joblens.configuration.domain.service;
+
+import com.joblens.configuration.api.ConfigurationApi;
+import com.joblens.configuration.domain.repository.ConfigurationRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Implementation of ConfigurationApi, the entry point other modules use to query configurations.
+ * <p>
+ * It is a separate class, and not part of ConfigurationService, to avoid a circular dependency:
+ * ConfigurationService depends on SearchProcessApi, and the searchprocess module depends on
+ * ConfigurationApi. For that reason this class must depend only on repositories, never on
+ * SearchProcessApi or ConfigurationService.
+ */
+@Service
+@RequiredArgsConstructor
+public class ConfigurationApiService implements ConfigurationApi {
+
+    private final ConfigurationRepository configurationRepository;
+
+    @Override
+    public Optional<Long> findOwnedConfigurationIdBySearchProcess(UUID publicId, Long searchProcessId) {
+        return configurationRepository.findIdByPublicIdAndSearchProcessId(publicId, searchProcessId);
+    }
+}
