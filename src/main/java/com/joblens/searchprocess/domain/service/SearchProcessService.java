@@ -97,12 +97,14 @@ public class SearchProcessService implements SearchProcessApi {
     @Transactional
     public void delete(AuthenticatedUser authenticatedUser, UUID publicId) {
         SearchProcess searchProcess = findOwnedSearchProcess(authenticatedUser, publicId);
-        // TODO: once the offer and configuration modules exist, delete the process's related data
-        //  here, BEFORE the process, in this order: its favourite_offer and search_process_offer
-        //  rows; then set its current_configuration_id to null and flush, to break the foreign key
-        //  cycle between search_process and configuration; then its configurations; then the
-        //  process itself. The CV is not touched: it belongs to the user.
+        // TODO: once the offer and analysis modules exist, delete the process's favourite_offer,
+        //  search_process_offer and analysis rows here, BEFORE its configurations: they reference
+        //  them (analysis through configuration_id). The CV is not touched: it belongs to the user.
         //  No ON DELETE CASCADE: every module deletes its own data manually.
+        searchProcess.clearCurrentConfiguration();
+        // Breaks the foreign key cycle with configuration before its rows are deleted.
+        searchProcessRepository.flush();
+        configurationApi.deleteAllForSearchProcesses(List.of(searchProcess.getId()));
         searchProcessRepository.delete(searchProcess);
     }
 

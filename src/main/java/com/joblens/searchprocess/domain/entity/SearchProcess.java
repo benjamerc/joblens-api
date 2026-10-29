@@ -80,4 +80,8 @@ public class SearchProcess {
     public void assignConfiguration(Long configurationId) {
         this.currentConfigurationId = configurationId;
     }
+
+    public void clearCurrentConfiguration() {
+        this.currentConfigurationId = null;
+    }
 }
