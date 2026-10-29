@@ -54,4 +54,22 @@ class ConfigurationApiServiceTest {
         assertThat(configurationApiService.findOwnedConfigurationIdBySearchProcess(publicId, SEARCH_PROCESS_ID))
                 .isEmpty();
     }
+
+    // findPublicIdById
+
+    @Test
+    void findPublicIdById_existingConfiguration_returnsPublicId() {
+        UUID publicId = UUID.randomUUID();
+        when(configurationRepository.findPublicIdById(11L)).thenReturn(Optional.of(publicId));
+
+        assertThat(configurationApiService.findPublicIdById(11L)).contains(publicId);
+        verify(configurationRepository).findPublicIdById(11L);
+    }
+
+    @Test
+    void findPublicIdById_configurationNotFound_returnsEmpty() {
+        when(configurationRepository.findPublicIdById(11L)).thenReturn(Optional.empty());
+
+        assertThat(configurationApiService.findPublicIdById(11L)).isEmpty();
+    }
 }

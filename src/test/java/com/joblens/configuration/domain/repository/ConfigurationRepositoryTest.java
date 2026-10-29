@@ -53,6 +53,28 @@ class ConfigurationRepositoryTest {
                 searchProcessId)).isEmpty();
     }
 
+    // findPublicIdById
+
+    @Test
+    void findPublicIdById_existingConfiguration_returnsPublicId() {
+        Long owner = persistUser("owner@example.com");
+        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        Configuration configuration = persistConfiguration(searchProcessId, "Java Madrid");
+        entityManager.clear();
+
+        assertThat(configurationRepository.findPublicIdById(configuration.getId()))
+                .contains(configuration.getPublicId());
+    }
+
+    @Test
+    void findPublicIdById_unknownId_returnsEmpty() {
+        Long owner = persistUser("owner@example.com");
+        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        persistConfiguration(searchProcessId, "Java Madrid");
+
+        assertThat(configurationRepository.findPublicIdById(-1L)).isEmpty();
+    }
+
     // Inserted with SQL so this module's tests don't depend on the authentication module's User entity.
     private Long persistUser(String email) {
         Number id = (Number) entityManager.getEntityManager()
