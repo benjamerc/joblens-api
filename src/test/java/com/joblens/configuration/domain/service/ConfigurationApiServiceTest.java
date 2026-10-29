@@ -7,6 +7,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -27,6 +28,17 @@ class ConfigurationApiServiceTest {
     @BeforeEach
     void setUp() {
         configurationApiService = new ConfigurationApiService(configurationRepository);
+    }
+
+    // deleteAllForSearchProcesses
+
+    @Test
+    void deleteAllForSearchProcesses_searchProcessIds_deletesTheirConfigurations() {
+        List<Long> searchProcessIds = List.of(SEARCH_PROCESS_ID, 8L);
+
+        configurationApiService.deleteAllForSearchProcesses(searchProcessIds);
+
+        verify(configurationRepository).deleteAllBySearchProcessIds(searchProcessIds);
     }
 
     // findOwnedConfigurationIdBySearchProcess

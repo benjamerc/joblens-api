@@ -11,9 +11,11 @@ import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -75,6 +77,38 @@ class ConfigurationRepositoryTest {
         assertThat(configurationRepository.findPublicIdById(-1L)).isEmpty();
     }
 
+    // deleteAllBySearchProcessIds
+
+    @Test
+    void deleteAllBySearchProcessIds_configurationsOfSeveralProcesses_deletesOnlyThoseProcessesConfigurations() {
+        Long owner = persistUser("owner@example.com");
+        Long backendProcess = persistSearchProcess(owner, "Backend jobs");
+        Long frontendProcess = persistSearchProcess(owner, "Frontend jobs");
+        Long otherProcess = persistSearchProcess(owner, "Data jobs");
+        persistConfiguration(backendProcess, "Java Madrid");
+        persistConfiguration(backendProcess, "Kotlin Madrid");
+        persistConfiguration(frontendProcess, "React Madrid");
+        persistConfiguration(otherProcess, "Python Madrid");
+
+        configurationRepository.deleteAllBySearchProcessIds(List.of(backendProcess, frontendProcess));
+
+        assertThat(countConfigurationsInDatabase(backendProcess)).isZero();
+        assertThat(countConfigurationsInDatabase(frontendProcess)).isZero();
+        assertThat(countConfigurationsInDatabase(otherProcess)).isEqualTo(1);
+    }
+
+    @Test
+    void deleteAllBySearchProcessIds_emptyCollection_changesNothing() {
+        Long owner = persistUser("owner@example.com");
+        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        persistConfiguration(searchProcessId, "Java Madrid");
+
+        assertThatCode(() -> configurationRepository.deleteAllBySearchProcessIds(List.of()))
+                .doesNotThrowAnyException();
+
+        assertThat(countConfigurationsInDatabase(searchProcessId)).isEqualTo(1);
+    }
+
     // Inserted with SQL so this module's tests don't depend on the authentication module's User entity.
     private Long persistUser(String email) {
         Number id = (Number) entityManager.getEntityManager()
@@ -105,5 +139,13 @@ class ConfigurationRepositoryTest {
     private Configuration persistConfiguration(Long searchProcessId, String name) {
         return entityManager.persistAndFlush(new Configuration(searchProcessId, name, null, JOB_POSITION,
                 null, null, null, null, WorkMode.REMOTE));
+    }
+
+    private long countConfigurationsInDatabase(Long searchProcessId) {
+        Number count = (Number) entityManager.getEntityManager()
+                .createNativeQuery("select count(*) from configuration where search_process_id = :searchProcessId")
+                .setParameter("searchProcessId", searchProcessId)
+                .getSingleResult();
+        return count.longValue();
     }
 }
