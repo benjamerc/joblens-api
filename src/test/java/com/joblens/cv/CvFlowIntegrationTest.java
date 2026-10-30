@@ -2,7 +2,9 @@ package com.joblens.cv;
 
 import com.jayway.jsonpath.JsonPath;
 import com.joblens.cv.api.CvApi;
-import com.joblens.support.PostgresTestcontainersConfig;
+import com.joblens.cv.infrastructure.storage.StorageProperties;
+import com.joblens.support.DatabaseCleaner;
+import com.joblens.support.FlowIntegrationTest;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -12,20 +14,15 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.util.FileSystemUtils;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -48,10 +45,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Not @Transactional on purpose: every request commits, so the FK order on account deletion
  * and the file deletion after commit are observed as they would be in production.
  */
-@SpringBootTest
-@AutoConfigureMockMvc
-@Import(PostgresTestcontainersConfig.class)
-@ActiveProfiles("test")
+@FlowIntegrationTest
 class CvFlowIntegrationTest {
 
     private static final String EMAIL = "cv-flow@example.com";
@@ -60,8 +54,6 @@ class CvFlowIntegrationTest {
     private static final String FILE_NAME = "cv.pdf";
     private static final String TEXT = "Jane Doe";
     private static final byte[] PDF = pdf(TEXT);
-    // Created eagerly, not with @TempDir, because the context reads the property before any test instance exists.
-    private static final Path STORAGE = createStorageFolder();
 
     @Autowired
     private MockMvc mockMvc;
@@ -75,21 +67,18 @@ class CvFlowIntegrationTest {
     @Autowired
     private CvApi cvApi;
 
-    @DynamicPropertySource
-    static void storageProperties(DynamicPropertyRegistry registry) {
-        registry.add("app.cv.storage.base-path", STORAGE::toString);
-    }
+    @Autowired
+    private StorageProperties storageProperties;
 
-    // Also after each test, so leftover cv rows don't break userRepository.deleteAll() in the other flow tests.
+    @Autowired
+    private DatabaseCleaner databaseCleaner;
+
     @BeforeEach
     @AfterEach
     void cleanDatabaseAndStorage() throws IOException {
-        jdbcTemplate.update("delete from cv");
-        jdbcTemplate.update("delete from refresh_token");
-        jdbcTemplate.update("delete from user_account");
-        for (Path file : storedFiles()) {
-            Files.delete(file);
-        }
+        databaseCleaner.clean();
+        // Removes the folder too, so nothing is left in the temp directory; storing a file creates it again.
+        FileSystemUtils.deleteRecursively(storageProperties.basePath());
     }
 
     @Test
@@ -106,7 +95,7 @@ class CvFlowIntegrationTest {
                 "select content from cv where public_id = ?::uuid", String.class, publicId)).isEqualTo(TEXT);
         String storageKey = jdbcTemplate.queryForObject(
                 "select storage_key from cv where public_id = ?::uuid", String.class, publicId);
-        assertThat(STORAGE.resolve(storageKey)).hasBinaryContent(PDF);
+        assertThat(storageProperties.basePath().resolve(storageKey)).hasBinaryContent(PDF);
 
         mockMvc.perform(get("/cvs").header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(status().isOk())
@@ -190,8 +179,8 @@ class CvFlowIntegrationTest {
         return jdbcTemplate.queryForObject("select count(*) from " + table, Long.class);
     }
 
-    private static List<Path> storedFiles() throws IOException {
-        try (Stream<Path> files = Files.list(STORAGE)) {
+    private List<Path> storedFiles() throws IOException {
+        try (Stream<Path> files = Files.list(storageProperties.basePath())) {
             return files.toList();
         }
     }
@@ -208,16 +197,6 @@ class CvFlowIntegrationTest {
 
     private static String publicIdFrom(MvcResult uploadResult) throws Exception {
         return JsonPath.read(uploadResult.getResponse().getContentAsString(), "$.publicId");
-    }
-
-    private static Path createStorageFolder() {
-        try {
-            Path folder = Files.createTempDirectory("joblens-cv-flow-");
-            folder.toFile().deleteOnExit();
-            return folder;
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
     }
 
     private static byte[] pdf(String text) {

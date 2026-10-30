@@ -5,16 +5,14 @@ import com.joblens.authentication.domain.entity.RefreshToken;
 import com.joblens.authentication.domain.entity.User;
 import com.joblens.authentication.domain.repository.RefreshTokenRepository;
 import com.joblens.authentication.domain.repository.UserRepository;
-import com.joblens.support.PostgresTestcontainersConfig;
+import com.joblens.support.DatabaseCleaner;
+import com.joblens.support.FlowIntegrationTest;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -31,10 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Not @Transactional on purpose: every request commits, so FK constraints and
  * persisted password changes are observed as they would be in production.
  */
-@SpringBootTest
-@AutoConfigureMockMvc
-@Import(PostgresTestcontainersConfig.class)
-@ActiveProfiles("test")
+@FlowIntegrationTest
 class UserFlowIntegrationTest {
 
     private static final String EMAIL = "user-flow@example.com";
@@ -50,10 +45,13 @@ class UserFlowIntegrationTest {
     @Autowired
     private RefreshTokenRepository refreshTokenRepository;
 
+    @Autowired
+    private DatabaseCleaner databaseCleaner;
+
     @BeforeEach
+    @AfterEach
     void cleanDatabase() {
-        refreshTokenRepository.deleteAll();
-        userRepository.deleteAll();
+        databaseCleaner.clean();
     }
 
     @Test

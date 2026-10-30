@@ -5,18 +5,15 @@ import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.searchprocess.domain.entity.SearchProcessStatus;
 import com.joblens.searchprocess.domain.service.SearchProcessService;
 import com.joblens.searchprocess.web.dto.response.SearchProcessResponse;
-import com.joblens.support.PostgresTestcontainersConfig;
+import com.joblens.support.DatabaseCleaner;
+import com.joblens.support.FlowIntegrationTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -34,10 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Not @Transactional on purpose: every service call commits, so the status and the
  * updatedAt generated at flush are read back from the database as they were persisted.
  */
-@SpringBootTest
-@AutoConfigureMockMvc
-@Import(PostgresTestcontainersConfig.class)
-@ActiveProfiles("test")
+@FlowIntegrationTest
 class SearchProcessFlowIntegrationTest {
 
     private static final String NAME = "Backend jobs";
@@ -54,14 +48,13 @@ class SearchProcessFlowIntegrationTest {
     @Autowired
     private SearchProcessService searchProcessService;
 
-    // Also after each test, so leftover search_process rows don't break userRepository.deleteAll() in the other flow tests.
+    @Autowired
+    private DatabaseCleaner databaseCleaner;
+
     @BeforeEach
     @AfterEach
     void cleanDatabase() {
-        jdbcTemplate.update("delete from search_process");
-        jdbcTemplate.update("delete from cv");
-        jdbcTemplate.update("delete from refresh_token");
-        jdbcTemplate.update("delete from user_account");
+        databaseCleaner.clean();
     }
 
     @Test

@@ -1,22 +1,15 @@
 package com.joblens.authentication.domain.repository;
 
 import com.joblens.authentication.domain.entity.User;
-import com.joblens.support.PostgresTestcontainersConfig;
+import com.joblens.support.JpaSliceTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
-import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.test.context.ActiveProfiles;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@DataJpaTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import(PostgresTestcontainersConfig.class)
-@ActiveProfiles("test")
+@JpaSliceTest
 class UserRepositoryTest {
 
     private static final String EMAIL = "repo-user@example.com";

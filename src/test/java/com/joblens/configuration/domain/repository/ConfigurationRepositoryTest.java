@@ -2,14 +2,10 @@ package com.joblens.configuration.domain.repository;
 
 import com.joblens.configuration.domain.entity.Configuration;
 import com.joblens.configuration.domain.entity.WorkMode;
-import com.joblens.support.PostgresTestcontainersConfig;
+import com.joblens.support.JpaSliceTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
-import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
-import org.springframework.context.annotation.Import;
-import org.springframework.test.context.ActiveProfiles;
 
 import java.util.List;
 import java.util.UUID;
@@ -17,10 +13,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
-@DataJpaTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import(PostgresTestcontainersConfig.class)
-@ActiveProfiles("test")
+@JpaSliceTest
 class ConfigurationRepositoryTest {
 
     private static final String JOB_POSITION = "Backend developer";

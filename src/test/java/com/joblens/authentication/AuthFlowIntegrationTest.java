@@ -4,15 +4,13 @@ import com.jayway.jsonpath.JsonPath;
 import com.joblens.authentication.domain.entity.RefreshToken;
 import com.joblens.authentication.domain.repository.RefreshTokenRepository;
 import com.joblens.authentication.domain.repository.UserRepository;
-import com.joblens.support.PostgresTestcontainersConfig;
+import com.joblens.support.DatabaseCleaner;
+import com.joblens.support.FlowIntegrationTest;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -25,10 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Not @Transactional on purpose: every request commits, so rotate's noRollbackFor
  * and the bulk revocation are observed as they would be in production.
  */
-@SpringBootTest
-@AutoConfigureMockMvc
-@Import(PostgresTestcontainersConfig.class)
-@ActiveProfiles("test")
+@FlowIntegrationTest
 class AuthFlowIntegrationTest {
 
     private static final String EMAIL = "flow@example.com";
@@ -43,10 +38,13 @@ class AuthFlowIntegrationTest {
     @Autowired
     private RefreshTokenRepository refreshTokenRepository;
 
+    @Autowired
+    private DatabaseCleaner databaseCleaner;
+
     @BeforeEach
+    @AfterEach
     void cleanDatabase() {
-        refreshTokenRepository.deleteAll();
-        userRepository.deleteAll();
+        databaseCleaner.clean();
     }
 
     @Test
