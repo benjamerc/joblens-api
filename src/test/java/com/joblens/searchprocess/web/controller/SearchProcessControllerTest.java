@@ -17,12 +17,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -71,6 +71,30 @@ class SearchProcessControllerTest {
     private static final SearchProcessResponse ASSIGNED_CONFIGURATION_RESPONSE = new SearchProcessResponse(
             SEARCH_PROCESS_ID, NAME, DESCRIPTION, SearchProcessStatus.ACTIVE, CONFIGURATION_ID, null,
             Instant.parse("2026-01-15T10:00:00Z"), Instant.parse("2026-01-15T10:00:00Z"));
+    private static final String SEARCH_PROCESS_JSON = """
+            {"publicId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", "name": "Backend jobs",
+             "description": "Java backend roles in Madrid", "status": "ACTIVE",
+             "currentConfigurationPublicId": null, "cvPublicId": null,
+             "createdAt": "2026-01-15T10:00:00Z", "updatedAt": "2026-01-15T10:00:00Z"}
+            """;
+    private static final String PAUSED_JSON = """
+            {"publicId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", "name": "Backend jobs",
+             "description": "Java backend roles in Madrid", "status": "PAUSED",
+             "currentConfigurationPublicId": null, "cvPublicId": null,
+             "createdAt": "2026-01-15T10:00:00Z", "updatedAt": "2026-01-20T12:30:00Z"}
+            """;
+    private static final String ASSIGNED_CV_JSON = """
+            {"publicId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", "name": "Backend jobs",
+             "description": "Java backend roles in Madrid", "status": "ACTIVE",
+             "currentConfigurationPublicId": null, "cvPublicId": "5c4d3e2f-1a0b-4c9d-8e7f-6a5b4c3d2e1f",
+             "createdAt": "2026-01-15T10:00:00Z", "updatedAt": "2026-01-15T10:00:00Z"}
+            """;
+    private static final String ASSIGNED_CONFIGURATION_JSON = """
+            {"publicId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d", "name": "Backend jobs",
+             "description": "Java backend roles in Madrid", "status": "ACTIVE",
+             "currentConfigurationPublicId": "7e6f5a4b-3c2d-4e1f-9a0b-8c7d6e5f4a3b", "cvPublicId": null,
+             "createdAt": "2026-01-15T10:00:00Z", "updatedAt": "2026-01-15T10:00:00Z"}
+            """;
 
     @Autowired
     private MockMvc mockMvc;
@@ -93,7 +117,7 @@ class SearchProcessControllerTest {
         when(searchProcessService.create(AUTHENTICATED_USER, NAME, DESCRIPTION)).thenReturn(SEARCH_PROCESS_RESPONSE);
 
         expectProcessJson(postJson(CREATE_JSON)
-                .andExpect(status().isCreated()), SEARCH_PROCESS_RESPONSE);
+                .andExpect(status().isCreated()), SEARCH_PROCESS_JSON);
     }
 
     @Test
@@ -213,7 +237,7 @@ class SearchProcessControllerTest {
         when(searchProcessService.get(AUTHENTICATED_USER, SEARCH_PROCESS_ID)).thenReturn(SEARCH_PROCESS_RESPONSE);
 
         expectProcessJson(mockMvc.perform(authenticated(get("/search-processes/" + SEARCH_PROCESS_ID)))
-                .andExpect(status().isOk()), SEARCH_PROCESS_RESPONSE);
+                .andExpect(status().isOk()), SEARCH_PROCESS_JSON);
     }
 
     @Test
@@ -249,7 +273,7 @@ class SearchProcessControllerTest {
                 .thenReturn(SEARCH_PROCESS_RESPONSE);
 
         expectProcessJson(putJson(SEARCH_PROCESS_ID, CREATE_JSON)
-                .andExpect(status().isOk()), SEARCH_PROCESS_RESPONSE);
+                .andExpect(status().isOk()), SEARCH_PROCESS_JSON);
     }
 
     @ParameterizedTest
@@ -322,7 +346,7 @@ class SearchProcessControllerTest {
         when(searchProcessService.pause(AUTHENTICATED_USER, SEARCH_PROCESS_ID)).thenReturn(PAUSED_RESPONSE);
 
         expectProcessJson(mockMvc.perform(authenticated(post("/search-processes/" + SEARCH_PROCESS_ID + "/pause")))
-                .andExpect(status().isOk()), PAUSED_RESPONSE);
+                .andExpect(status().isOk()), PAUSED_JSON);
     }
 
     @Test
@@ -358,7 +382,7 @@ class SearchProcessControllerTest {
         when(searchProcessService.resume(AUTHENTICATED_USER, SEARCH_PROCESS_ID)).thenReturn(SEARCH_PROCESS_RESPONSE);
 
         expectProcessJson(mockMvc.perform(authenticated(post("/search-processes/" + SEARCH_PROCESS_ID + "/resume")))
-                .andExpect(status().isOk()), SEARCH_PROCESS_RESPONSE);
+                .andExpect(status().isOk()), SEARCH_PROCESS_JSON);
     }
 
     @Test
@@ -395,7 +419,7 @@ class SearchProcessControllerTest {
                 .thenReturn(ASSIGNED_CV_RESPONSE);
 
         expectProcessJson(mockMvc.perform(authenticated(put(ASSIGN_CV_PATH)))
-                .andExpect(status().isOk()), ASSIGNED_CV_RESPONSE);
+                .andExpect(status().isOk()), ASSIGNED_CV_JSON);
     }
 
     @Test
@@ -453,7 +477,7 @@ class SearchProcessControllerTest {
                 .thenReturn(ASSIGNED_CONFIGURATION_RESPONSE);
 
         expectProcessJson(mockMvc.perform(authenticated(put(ASSIGN_CONFIGURATION_PATH)))
-                .andExpect(status().isOk()), ASSIGNED_CONFIGURATION_RESPONSE);
+                .andExpect(status().isOk()), ASSIGNED_CONFIGURATION_JSON);
     }
 
     @Test
@@ -548,18 +572,10 @@ class SearchProcessControllerTest {
                 .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
-    private static void expectProcessJson(ResultActions result, SearchProcessResponse expected) throws Exception {
+    private static void expectProcessJson(ResultActions result, String expectedJson) throws Exception {
         result
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.publicId").value(expected.publicId().toString()))
-                .andExpect(jsonPath("$.name").value(expected.name()))
-                .andExpect(jsonPath("$.description").value(expected.description()))
-                .andExpect(jsonPath("$.status").value(expected.status().name()))
-                .andExpect(jsonPath("$.currentConfigurationPublicId")
-                        .value(Objects.toString(expected.currentConfigurationPublicId(), null)))
-                .andExpect(jsonPath("$.cvPublicId").value(Objects.toString(expected.cvPublicId(), null)))
-                .andExpect(jsonPath("$.createdAt").value(expected.createdAt().toString()))
-                .andExpect(jsonPath("$.updatedAt").value(expected.updatedAt().toString()));
+                .andExpect(content().json(expectedJson, JsonCompareMode.STRICT));
     }
 
     private ResultActions expectValidationError(ResultActions result) throws Exception {

@@ -72,7 +72,7 @@ class SearchProcessFlowIntegrationTest {
 
         assertThat(response.name()).isEqualTo("Frontend jobs");
         assertThat(response.description()).isEqualTo("React roles in Barcelona");
-        assertThat(response.updatedAt()).isAfter(BACKDATED_UPDATED_AT);
+        assertThat(response.updatedAt()).isAfterOrEqualTo(response.createdAt());
         assertThat(storedName(publicId)).isEqualTo("Frontend jobs");
         assertThat(storedDescription(publicId)).isEqualTo("React roles in Barcelona");
         assertThat(response.updatedAt()).isEqualTo(storedUpdatedAt(publicId));
@@ -87,7 +87,7 @@ class SearchProcessFlowIntegrationTest {
         SearchProcessResponse response = searchProcessService.pause(owner, publicId);
 
         assertThat(response.status()).isEqualTo(SearchProcessStatus.PAUSED);
-        assertThat(response.updatedAt()).isAfter(BACKDATED_UPDATED_AT);
+        assertThat(response.updatedAt()).isAfterOrEqualTo(response.createdAt());
         assertThat(storedStatus(publicId)).isEqualTo("PAUSED");
         assertThat(response.updatedAt()).isEqualTo(storedUpdatedAt(publicId));
     }
@@ -209,12 +209,19 @@ class SearchProcessFlowIntegrationTest {
         UUID withCv = searchProcessService.create(owner, NAME, DESCRIPTION).publicId();
         searchProcessService.create(owner, "Frontend jobs", null);
         linkCv(withCv, insertCv(owner.id()));
+        AuthenticatedUser other = insertUser("other@example.com");
+        UUID otherProcess = searchProcessService.create(other, NAME, null).publicId();
+        linkCurrentConfiguration(otherProcess, insertConfiguration(otherProcess));
+        Long otherCurrentConfiguration = storedCurrentConfigurationId(otherProcess);
+        insertCv(other.id());
 
         deleteAccount(mockMvc, token, PASSWORD).andExpect(status().isNoContent());
 
-        assertThat(countRows("user_account")).isZero();
-        assertThat(countRows("search_process")).isZero();
-        assertThat(countRows("cv")).isZero();
+        assertThat(jdbcTemplate.queryForList("select id from user_account", Long.class)).containsExactly(other.id());
+        assertThat(jdbcTemplate.queryForList("select public_id from search_process", UUID.class))
+                .containsExactly(otherProcess);
+        assertThat(jdbcTemplate.queryForList("select user_account_id from cv", Long.class)).containsExactly(other.id());
+        assertThat(storedCurrentConfigurationId(otherProcess)).isEqualTo(otherCurrentConfiguration);
     }
 
     @Test

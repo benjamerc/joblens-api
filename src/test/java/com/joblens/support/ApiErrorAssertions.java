@@ -2,6 +2,7 @@ package com.joblens.support;
 
 import org.springframework.test.web.servlet.ResultActions;
 
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -9,6 +10,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Checks the error body built by GlobalExceptionHandler.
  */
 public final class ApiErrorAssertions {
+
+    private static final String ISO_INSTANT_UTC = "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z";
 
     private ApiErrorAssertions() {
     }
@@ -28,6 +31,6 @@ public final class ApiErrorAssertions {
                 .andExpect(jsonPath("$.code").value(code))
                 .andExpect(jsonPath("$.message").value(message))
                 .andExpect(jsonPath("$.path").value(path))
-                .andExpect(jsonPath("$.timestamp").exists());
+                .andExpect(jsonPath("$.timestamp", matchesPattern(ISO_INSTANT_UTC)));
     }
 }

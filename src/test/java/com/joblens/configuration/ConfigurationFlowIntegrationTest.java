@@ -14,6 +14,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.time.Instant;
+import java.time.OffsetDateTime;
+
 import static com.joblens.support.ApiErrorAssertions.expectError;
 import static com.joblens.support.AuthFlowRequests.bearer;
 import static com.joblens.support.AuthFlowRequests.registerAndLogin;
@@ -56,23 +59,31 @@ class ConfigurationFlowIntegrationTest {
     @Test
     void create_ownProcess_returns201AndPersistsNormalizedRowLinkedToProcess() throws Exception {
         String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
+        createProcess(token);
         String processPublicId = createProcess(token);
 
         MvcResult result = postConfiguration(token, processPublicId, """
-                {"name": "  Java roles  ", "jobPosition": "Backend developer", "description": "   ",
+                {"name": "  Java roles  ", "jobPosition": "  Backend developer  ", "description": "   ",
                  "workMode": "REMOTE"}
                 """)
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.name").value("Java roles"))
+                .andExpect(jsonPath("$.jobPosition").value("Backend developer"))
                 .andExpect(jsonPath("$.description").doesNotExist())
                 .andExpect(jsonPath("$.workMode").value("REMOTE"))
-                .andExpect(jsonPath("$.createdAt").exists())
                 .andReturn();
         String publicId = publicIdFrom(result);
+        String createdAt = JsonPath.read(result.getResponse().getContentAsString(), "$.createdAt");
 
+        assertThat(jdbcTemplate.queryForObject(
+                "select created_at from configuration where public_id = ?::uuid", OffsetDateTime.class, publicId)
+                .toInstant()).isEqualTo(Instant.parse(createdAt));
         assertThat(jdbcTemplate.queryForObject(
                 "select name from configuration where public_id = ?::uuid", String.class, publicId))
                 .isEqualTo("Java roles");
+        assertThat(jdbcTemplate.queryForObject(
+                "select job_position from configuration where public_id = ?::uuid", String.class, publicId))
+                .isEqualTo("Backend developer");
         assertThat(jdbcTemplate.queryForObject(
                 "select description from configuration where public_id = ?::uuid", String.class, publicId))
                 .isNull();

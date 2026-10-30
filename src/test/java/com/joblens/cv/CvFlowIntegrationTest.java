@@ -122,13 +122,20 @@ class CvFlowIntegrationTest {
         String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
         upload(token).andExpect(status().isCreated());
         upload(token).andExpect(status().isCreated());
-        assertThat(storedFiles()).hasSize(2);
+        upload(bearer(registerAndLogin(mockMvc, OTHER_EMAIL, PASSWORD))).andExpect(status().isCreated());
+        String otherStorageKey = jdbcTemplate.queryForObject("""
+                select c.storage_key from cv c
+                join user_account u on u.id = c.user_account_id
+                where u.email = ?""", String.class, OTHER_EMAIL);
+        assertThat(storedFiles()).hasSize(3);
 
         deleteAccount(mockMvc, token, PASSWORD).andExpect(status().isNoContent());
 
-        assertThat(countRows("user_account")).isZero();
-        assertThat(countRows("cv")).isZero();
-        assertThat(storedFiles()).isEmpty();
+        assertThat(jdbcTemplate.queryForList("select email from user_account", String.class))
+                .containsExactly(OTHER_EMAIL);
+        assertThat(jdbcTemplate.queryForList("select storage_key from cv", String.class))
+                .containsExactly(otherStorageKey);
+        assertThat(storedFiles()).containsExactly(storageProperties.basePath().resolve(otherStorageKey));
     }
 
     @Test

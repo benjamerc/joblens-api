@@ -1,6 +1,7 @@
 package com.joblens.infrastructure.exception;
 
 import com.joblens.authentication.api.AccessTokenAuthenticator;
+import com.joblens.support.ApiErrorAssertions;
 import com.joblens.support.ImportWebSecurity;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -11,6 +12,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -29,6 +31,7 @@ import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -68,7 +71,8 @@ class GlobalExceptionHandlerTest {
                 400, ErrorCode.VALIDATION_ERROR)
                 .andExpect(jsonPath("$.details", hasSize(2)))
                 .andExpect(jsonPath("$.details[*].field", containsInAnyOrder("name", "amount")))
-                .andExpect(jsonPath("$.details[0].message").isNotEmpty());
+                .andExpect(jsonPath("$.details[*].message",
+                        containsInAnyOrder("name is required", "amount must be positive")));
     }
 
     @Test
@@ -99,19 +103,17 @@ class GlobalExceptionHandlerTest {
     @Test
     void handleUnexpected_frameworkErrorResponse_keepsFrameworkStatus() throws Exception {
         mockMvc.perform(post("/auth/test/param"))
-                .andExpect(status().isMethodNotAllowed());
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string(HttpHeaders.ALLOW, "GET"));
     }
 
     private ResultActions expectError(ResultActions result, int status, ErrorCode code) throws Exception {
-        return result
-                .andExpect(status().is(status))
-                .andExpect(jsonPath("$.code").value(code.name()))
-                .andExpect(jsonPath("$.message").value(code.getDefaultMessage()))
-                .andExpect(jsonPath("$.path").exists())
-                .andExpect(jsonPath("$.timestamp").exists());
+        return ApiErrorAssertions.expectError(result, status, code.name(), code.getDefaultMessage(),
+                result.andReturn().getRequest().getRequestURI());
     }
 
-    record ValidatedRequest(@NotBlank String name, @Positive int amount) {
+    record ValidatedRequest(@NotBlank(message = "name is required") String name,
+                            @Positive(message = "amount must be positive") int amount) {
     }
 
     // Under /auth/** so the real SecurityConfig lets requests through unauthenticated.

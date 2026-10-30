@@ -36,6 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class UserFlowIntegrationTest {
 
     private static final String EMAIL = "user-flow@example.com";
+    private static final String OTHER_EMAIL = "user-flow-other@example.com";
     private static final String PASSWORD = "secret-password";
     private static final String NEW_PASSWORD = "new-secret-password";
 
@@ -104,7 +105,7 @@ class UserFlowIntegrationTest {
                                 """.formatted(PASSWORD, NEW_PASSWORD)))
                 .andExpect(status().isNoContent());
 
-        assertThat(refreshTokenRepository.findAll()).allMatch(RefreshToken::isRevoked);
+        assertThat(refreshTokenRepository.findAll()).hasSize(1).allMatch(RefreshToken::isRevoked);
         refresh(refreshToken).andExpect(status().isUnauthorized());
         login(PASSWORD).andExpect(status().isUnauthorized());
         login(NEW_PASSWORD).andExpect(status().isOk());
@@ -115,12 +116,13 @@ class UserFlowIntegrationTest {
         MvcResult loginResult = registerAndLogin(mockMvc, EMAIL, PASSWORD);
         refresh(refreshTokenFrom(loginResult)).andExpect(status().isOk());
         login(PASSWORD).andExpect(status().isOk());
-        assertThat(refreshTokenRepository.findAll()).hasSize(3);
+        registerAndLogin(mockMvc, OTHER_EMAIL, PASSWORD);
+        assertThat(refreshTokenRepository.findAll()).hasSize(4);
 
         deleteAccount(mockMvc, bearer(loginResult), PASSWORD).andExpect(status().isNoContent());
 
-        assertThat(userRepository.findAll()).isEmpty();
-        assertThat(refreshTokenRepository.findAll()).isEmpty();
+        assertThat(userRepository.findAll()).extracting(User::getEmail).containsExactly(OTHER_EMAIL);
+        assertThat(refreshTokenRepository.findAll()).hasSize(1);
         login(PASSWORD).andExpect(status().isUnauthorized());
     }
 

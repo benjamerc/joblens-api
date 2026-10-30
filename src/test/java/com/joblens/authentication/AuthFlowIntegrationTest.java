@@ -85,6 +85,7 @@ class AuthFlowIntegrationTest {
                 .hasSize(2)
                 .filteredOn(RefreshToken::isRevoked)
                 .hasSize(1);
+        refresh(newToken).andExpect(status().isOk());
     }
 
     @Test
