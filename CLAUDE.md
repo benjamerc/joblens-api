@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-JobLens is a Spring Boot 4.1 REST backend (Java 21, Maven) that stores its data in PostgreSQL. Users create job-search processes with search configurations. Job offers are collected and scored against each configuration. On request, a user can also get an AI analysis of an offer based on the process's active configuration and, if the process has a CV associated, the CV as well. The project is in an early stage: the full database schema exists, and the `authentication` module is complete and tested. The other modules are still pending.
+JobLens is a Spring Boot 4.1 REST backend (Java 21, Maven) that stores its data in PostgreSQL. Users create job-search processes with search configurations. Job offers are collected and scored against each configuration. On request, a user can also get an AI analysis of an offer based on the process's active configuration and, if the process has a CV associated, the CV as well. The project is in an early stage: the full database schema exists, and the `authentication`, `cv`, `searchprocess` and `configuration` modules are implemented and tested. `offer`, `evaluation` and `analysis` are still pending.
 
 ## Commands
 
@@ -68,9 +68,16 @@ Relationships:
 
 ## Tests
 
-- JUnit 6 + Mockito + AssertJ. Test names follow `method_condition_expectedResult`.
-- Unit tests run without Spring; web slices use `@WebMvcTest`; integration tests use Testcontainers (Postgres 18, `@ServiceConnection`) and the `test` profile.
-- Run with `./mvnw -q test` (requires Docker).
+- JUnit 6 + Mockito + AssertJ. Test names follow `method_condition_expectedResult`. No `@DisplayName`. Keep Arrange-Act-Assert readable.
+- Unit tests run without Spring. Web slices use `@WebMvcTest` with `@ImportWebSecurity`. Repository tests use `@JpaSliceTest`. Flow (end to end) tests use `@FlowIntegrationTest`. Both integration styles use Testcontainers (Postgres 18, `@ServiceConnection`) and the `test` profile.
+- Run with `./mvnw -q test` (requires Docker). The full suite takes about 1 minute.
+- Shared test code lives in `src/test/java/com/joblens/support/`: composed annotations (`JpaSliceTest`, `FlowIntegrationTest`, `ImportWebSecurity`), `DatabaseCleaner`, `ApiErrorAssertions`, `TestAuth`, `AuthFlowRequests`, `SqlFixtures`, `TestUsers`, `PdfTestFiles`. Reuse them before writing a new helper.
+- Add a shared helper only when the same code appears 3 or more times in tests. Use plain static helpers, composition over inheritance, no test base classes. Helpers used by one class stay private in it.
+- Keep literal error codes and paths in controller tests, so they check the real contract instead of the production enum. `GlobalExceptionHandlerTest` is the exception: it tests the handler itself and builds paths from the request.
+- Keep the number of Spring contexts low (8 now: 1 flow, 1 JPA slice, 6 `@WebMvcTest`). Reuse the composed annotations; a new context configuration needs a reason.
+- Avoid `verify` calls that only repeat a stub with the same arguments. Keep `verify` for void calls, `never()`, order and captured arguments, and when it is the only visible statement of what the test checks (for example `AuthServiceTest.login_mixedCaseEmailWithSpaces_looksUpNormalizedEmail`).
+- A new or tightened test must be proven with a mutant: temporarily break the production behavior it targets and confirm the test fails, then restore the code exactly.
+- Four test files use CRLF line endings (`ConfigurationControllerTest`, `SearchProcessFlowIntegrationTest`, `SearchProcessRepositoryTest`, `SearchProcessServiceTest`). Preserve them when editing.
 
 ## Git
 
