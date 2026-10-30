@@ -10,6 +10,8 @@ import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import java.util.List;
 import java.util.UUID;
 
+import static com.joblens.support.SqlFixtures.countWhere;
+import static com.joblens.support.SqlFixtures.persistUser;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
@@ -28,7 +30,7 @@ class ConfigurationRepositoryTest {
 
     @Test
     void findIdByPublicIdAndSearchProcessId_processConfiguration_returnsId() {
-        Long owner = persistUser("owner@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
         Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
         Configuration configuration = persistConfiguration(searchProcessId, "Java Madrid");
         entityManager.clear();
@@ -39,7 +41,7 @@ class ConfigurationRepositoryTest {
 
     @Test
     void findIdByPublicIdAndSearchProcessId_otherProcessConfiguration_returnsEmpty() {
-        Long owner = persistUser("owner@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
         Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
         Long otherSearchProcessId = persistSearchProcess(owner, "Frontend jobs");
         Configuration othersConfiguration = persistConfiguration(otherSearchProcessId, "React Madrid");
@@ -52,7 +54,7 @@ class ConfigurationRepositoryTest {
 
     @Test
     void findPublicIdById_existingConfiguration_returnsPublicId() {
-        Long owner = persistUser("owner@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
         Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
         Configuration configuration = persistConfiguration(searchProcessId, "Java Madrid");
         entityManager.clear();
@@ -63,7 +65,7 @@ class ConfigurationRepositoryTest {
 
     @Test
     void findPublicIdById_unknownId_returnsEmpty() {
-        Long owner = persistUser("owner@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
         Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
         persistConfiguration(searchProcessId, "Java Madrid");
 
@@ -74,7 +76,7 @@ class ConfigurationRepositoryTest {
 
     @Test
     void deleteAllBySearchProcessIds_configurationsOfSeveralProcesses_deletesOnlyThoseProcessesConfigurations() {
-        Long owner = persistUser("owner@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
         Long backendProcess = persistSearchProcess(owner, "Backend jobs");
         Long frontendProcess = persistSearchProcess(owner, "Frontend jobs");
         Long otherProcess = persistSearchProcess(owner, "Data jobs");
@@ -92,7 +94,7 @@ class ConfigurationRepositoryTest {
 
     @Test
     void deleteAllBySearchProcessIds_emptyCollection_changesNothing() {
-        Long owner = persistUser("owner@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
         Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
         persistConfiguration(searchProcessId, "Java Madrid");
 
@@ -100,19 +102,6 @@ class ConfigurationRepositoryTest {
                 .doesNotThrowAnyException();
 
         assertThat(countConfigurationsInDatabase(searchProcessId)).isEqualTo(1);
-    }
-
-    // Inserted with SQL so this module's tests don't depend on the authentication module's User entity.
-    private Long persistUser(String email) {
-        Number id = (Number) entityManager.getEntityManager()
-                .createNativeQuery("""
-                        insert into user_account (public_id, email, password_hash, created_at, updated_at)
-                        values (:publicId, :email, 'hashed-password', now(), now())
-                        returning id""")
-                .setParameter("publicId", UUID.randomUUID())
-                .setParameter("email", email)
-                .getSingleResult();
-        return id.longValue();
     }
 
     // Inserted with SQL so this module's tests don't depend on the searchprocess module's SearchProcess entity.
@@ -135,10 +124,6 @@ class ConfigurationRepositoryTest {
     }
 
     private long countConfigurationsInDatabase(Long searchProcessId) {
-        Number count = (Number) entityManager.getEntityManager()
-                .createNativeQuery("select count(*) from configuration where search_process_id = :searchProcessId")
-                .setParameter("searchProcessId", searchProcessId)
-                .getSingleResult();
-        return count.longValue();
+        return countWhere(entityManager, "configuration", "search_process_id", searchProcessId);
     }
 }

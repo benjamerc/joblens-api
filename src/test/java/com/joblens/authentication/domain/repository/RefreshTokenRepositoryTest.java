@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
+import static com.joblens.support.SqlFixtures.countWhere;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
@@ -167,11 +168,7 @@ class RefreshTokenRepositoryTest {
     }
 
     private long countTokensInDatabase(User user) {
-        Number count = (Number) entityManager.getEntityManager()
-                .createNativeQuery("select count(*) from refresh_token where user_account_id = :userId")
-                .setParameter("userId", user.getId())
-                .getSingleResult();
-        return count.longValue();
+        return countWhere(entityManager, "refresh_token", "user_account_id", user.getId());
     }
 
     private static String hash(char c) {

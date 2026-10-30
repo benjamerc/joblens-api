@@ -11,6 +11,8 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
+import static com.joblens.support.SqlFixtures.countWhere;
+import static com.joblens.support.SqlFixtures.persistUser;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.within;
@@ -30,7 +32,7 @@ class SearchProcessRepositoryTest {
 
     @Test
     void save_newProcess_persistsAllColumns() {
-        Long owner = persistUser("owner@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
         SearchProcess saved = searchProcessRepository.saveAndFlush(new SearchProcess(owner, "Backend jobs", DESCRIPTION));
         entityManager.clear();
 
@@ -51,8 +53,8 @@ class SearchProcessRepositoryTest {
 
     @Test
     void findByUserIdOrderByCreatedAtDesc_processesOfSeveralUsers_returnsOnlyThatUsersProcessesNewestFirst() {
-        Long owner = persistUser("owner@example.com");
-        Long other = persistUser("other@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long other = persistUser(entityManager, "other@example.com");
         SearchProcess middle = persistSearchProcess(owner, "Middle");
         SearchProcess newest = persistSearchProcess(owner, "Newest");
         SearchProcess oldest = persistSearchProcess(owner, "Oldest");
@@ -73,7 +75,7 @@ class SearchProcessRepositoryTest {
 
     @Test
     void findByPublicIdAndUserId_owner_returnsProcess() {
-        Long owner = persistUser("owner@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
         SearchProcess searchProcess = persistSearchProcess(owner, "Backend jobs");
         entityManager.clear();
 
@@ -85,8 +87,8 @@ class SearchProcessRepositoryTest {
 
     @Test
     void findByPublicIdAndUserId_otherUsersProcess_returnsEmpty() {
-        Long owner = persistUser("owner@example.com");
-        Long other = persistUser("other@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long other = persistUser(entityManager, "other@example.com");
         SearchProcess othersProcess = persistSearchProcess(other, "Backend jobs");
 
         assertThat(searchProcessRepository.findByPublicIdAndUserId(othersProcess.getPublicId(), owner)).isEmpty();
@@ -96,7 +98,7 @@ class SearchProcessRepositoryTest {
 
     @Test
     void findIdByPublicIdAndUserId_owner_returnsId() {
-        Long owner = persistUser("owner@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
         SearchProcess searchProcess = persistSearchProcess(owner, "Backend jobs");
         entityManager.clear();
 
@@ -106,8 +108,8 @@ class SearchProcessRepositoryTest {
 
     @Test
     void findIdByPublicIdAndUserId_otherUsersProcess_returnsEmpty() {
-        Long owner = persistUser("owner@example.com");
-        Long other = persistUser("other@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long other = persistUser(entityManager, "other@example.com");
         SearchProcess othersProcess = persistSearchProcess(other, "Backend jobs");
 
         assertThat(searchProcessRepository.findIdByPublicIdAndUserId(othersProcess.getPublicId(), owner)).isEmpty();
@@ -117,8 +119,8 @@ class SearchProcessRepositoryTest {
 
     @Test
     void findIdsByUserId_processesOfSeveralUsers_returnsOnlyThatUsersIds() {
-        Long owner = persistUser("owner@example.com");
-        Long other = persistUser("other@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long other = persistUser(entityManager, "other@example.com");
         SearchProcess backend = persistSearchProcess(owner, "Backend jobs");
         SearchProcess frontend = persistSearchProcess(owner, "Frontend jobs");
         persistSearchProcess(other, "Data jobs");
@@ -130,8 +132,8 @@ class SearchProcessRepositoryTest {
 
     @Test
     void findIdsByUserId_userWithoutProcesses_returnsEmpty() {
-        Long withoutProcesses = persistUser("owner@example.com");
-        Long other = persistUser("other@example.com");
+        Long withoutProcesses = persistUser(entityManager, "owner@example.com");
+        Long other = persistUser(entityManager, "other@example.com");
         persistSearchProcess(other, "Backend jobs");
 
         assertThat(searchProcessRepository.findIdsByUserId(withoutProcesses)).isEmpty();
@@ -141,8 +143,8 @@ class SearchProcessRepositoryTest {
 
     @Test
     void clearCurrentConfigurationByUserId_processesOfSeveralUsers_clearsOnlyThatUsersProcesses() {
-        Long owner = persistUser("owner@example.com");
-        Long other = persistUser("other@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long other = persistUser(entityManager, "other@example.com");
         SearchProcess backend = persistSearchProcess(owner, "Backend jobs");
         SearchProcess frontend = persistSearchProcess(owner, "Frontend jobs");
         SearchProcess othersProcess = persistSearchProcess(other, "Data jobs");
@@ -166,8 +168,8 @@ class SearchProcessRepositoryTest {
 
     @Test
     void deleteAllByUserId_processesOfSeveralUsers_deletesOnlyThatUsersProcesses() {
-        Long owner = persistUser("owner@example.com");
-        Long other = persistUser("other@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long other = persistUser(entityManager, "other@example.com");
         persistSearchProcess(owner, "Backend jobs");
         persistSearchProcess(owner, "Frontend jobs");
         persistSearchProcess(other, "Data jobs");
@@ -180,26 +182,13 @@ class SearchProcessRepositoryTest {
 
     @Test
     void deleteAllByUserId_userWithoutProcesses_changesNothing() {
-        Long withoutProcesses = persistUser("owner@example.com");
-        Long other = persistUser("other@example.com");
+        Long withoutProcesses = persistUser(entityManager, "owner@example.com");
+        Long other = persistUser(entityManager, "other@example.com");
         persistSearchProcess(other, "Backend jobs");
 
         assertThatCode(() -> searchProcessRepository.deleteAllByUserId(withoutProcesses)).doesNotThrowAnyException();
 
         assertThat(countSearchProcessesInDatabase(other)).isEqualTo(1);
-    }
-
-    // Inserted with SQL so this module's tests don't depend on the authentication module's User entity.
-    private Long persistUser(String email) {
-        Number id = (Number) entityManager.getEntityManager()
-                .createNativeQuery("""
-                        insert into user_account (public_id, email, password_hash, created_at, updated_at)
-                        values (:publicId, :email, 'hashed-password', now(), now())
-                        returning id""")
-                .setParameter("publicId", UUID.randomUUID())
-                .setParameter("email", email)
-                .getSingleResult();
-        return id.longValue();
     }
 
     private SearchProcess persistSearchProcess(Long userId, String name) {
@@ -236,10 +225,6 @@ class SearchProcessRepositoryTest {
     }
 
     private long countSearchProcessesInDatabase(Long userId) {
-        Number count = (Number) entityManager.getEntityManager()
-                .createNativeQuery("select count(*) from search_process where user_account_id = :userId")
-                .setParameter("userId", userId)
-                .getSingleResult();
-        return count.longValue();
+        return countWhere(entityManager, "search_process", "user_account_id", userId);
     }
 }

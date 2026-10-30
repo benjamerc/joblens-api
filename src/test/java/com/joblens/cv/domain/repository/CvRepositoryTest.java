@@ -9,8 +9,9 @@ import org.springframework.dao.DataIntegrityViolationException;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.UUID;
 
+import static com.joblens.support.SqlFixtures.countWhere;
+import static com.joblens.support.SqlFixtures.persistUser;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -32,7 +33,7 @@ class CvRepositoryTest {
 
     @Test
     void save_newCv_persistsAllColumns() {
-        Long owner = persistUser("owner@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
         Cv saved = cvRepository.saveAndFlush(new Cv(owner, FILE_NAME, CONTENT, "a.pdf"));
         entityManager.clear();
 
@@ -48,7 +49,7 @@ class CvRepositoryTest {
 
     @Test
     void saveAndFlush_duplicateStorageKey_throwsDataIntegrityViolationException() {
-        Long owner = persistUser("owner@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
         cvRepository.saveAndFlush(new Cv(owner, FILE_NAME, CONTENT, "a.pdf"));
 
         assertThatThrownBy(() -> cvRepository.saveAndFlush(new Cv(owner, "other.pdf", CONTENT, "a.pdf")))
@@ -59,8 +60,8 @@ class CvRepositoryTest {
 
     @Test
     void countByUserId_cvsOfSeveralUsers_countsOnlyThatUsersCvs() {
-        Long owner = persistUser("owner@example.com");
-        Long other = persistUser("other@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long other = persistUser(entityManager, "other@example.com");
         persistCv(owner, "a.pdf");
         persistCv(owner, "b.pdf");
         persistCv(other, "c.pdf");
@@ -72,8 +73,8 @@ class CvRepositoryTest {
 
     @Test
     void findByUserIdOrderByCreatedAtDesc_cvsOfSeveralUsers_returnsOnlyThatUsersCvsNewestFirst() {
-        Long owner = persistUser("owner@example.com");
-        Long other = persistUser("other@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long other = persistUser(entityManager, "other@example.com");
         Cv middle = persistCv(owner, "middle.pdf");
         Cv newest = persistCv(owner, "newest.pdf");
         Cv oldest = persistCv(owner, "oldest.pdf");
@@ -94,8 +95,8 @@ class CvRepositoryTest {
 
     @Test
     void findStorageKeysByUserId_cvsOfSeveralUsers_returnsOnlyThatUsersKeys() {
-        Long owner = persistUser("owner@example.com");
-        Long other = persistUser("other@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long other = persistUser(entityManager, "other@example.com");
         persistCv(owner, "a.pdf");
         persistCv(owner, "b.pdf");
         persistCv(other, "c.pdf");
@@ -105,8 +106,8 @@ class CvRepositoryTest {
 
     @Test
     void findStorageKeysByUserId_userWithoutCvs_returnsEmpty() {
-        Long withoutCvs = persistUser("owner@example.com");
-        Long other = persistUser("other@example.com");
+        Long withoutCvs = persistUser(entityManager, "owner@example.com");
+        Long other = persistUser(entityManager, "other@example.com");
         persistCv(other, "a.pdf");
 
         assertThat(cvRepository.findStorageKeysByUserId(withoutCvs)).isEmpty();
@@ -116,7 +117,7 @@ class CvRepositoryTest {
 
     @Test
     void findByPublicIdAndUserId_owner_returnsCv() {
-        Long owner = persistUser("owner@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
         Cv cv = persistCv(owner, "a.pdf");
         entityManager.clear();
 
@@ -128,8 +129,8 @@ class CvRepositoryTest {
 
     @Test
     void findByPublicIdAndUserId_otherUsersCv_returnsEmpty() {
-        Long owner = persistUser("owner@example.com");
-        Long other = persistUser("other@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long other = persistUser(entityManager, "other@example.com");
         Cv othersCv = persistCv(other, "a.pdf");
 
         assertThat(cvRepository.findByPublicIdAndUserId(othersCv.getPublicId(), owner)).isEmpty();
@@ -139,7 +140,7 @@ class CvRepositoryTest {
 
     @Test
     void findIdByPublicIdAndUserId_owner_returnsId() {
-        Long owner = persistUser("owner@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
         Cv cv = persistCv(owner, "a.pdf");
         entityManager.clear();
 
@@ -148,8 +149,8 @@ class CvRepositoryTest {
 
     @Test
     void findIdByPublicIdAndUserId_otherUsersCv_returnsEmpty() {
-        Long owner = persistUser("owner@example.com");
-        Long other = persistUser("other@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long other = persistUser(entityManager, "other@example.com");
         Cv othersCv = persistCv(other, "a.pdf");
 
         assertThat(cvRepository.findIdByPublicIdAndUserId(othersCv.getPublicId(), owner)).isEmpty();
@@ -159,7 +160,7 @@ class CvRepositoryTest {
 
     @Test
     void findPublicIdById_existingCv_returnsPublicId() {
-        Long owner = persistUser("owner@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
         Cv cv = persistCv(owner, "a.pdf");
         entityManager.clear();
 
@@ -168,7 +169,7 @@ class CvRepositoryTest {
 
     @Test
     void findPublicIdById_unknownId_returnsEmpty() {
-        Long owner = persistUser("owner@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
         persistCv(owner, "a.pdf");
 
         assertThat(cvRepository.findPublicIdById(-1L)).isEmpty();
@@ -178,8 +179,8 @@ class CvRepositoryTest {
 
     @Test
     void deleteAllByUserId_cvsOfSeveralUsers_deletesOnlyThatUsersCvs() {
-        Long owner = persistUser("owner@example.com");
-        Long other = persistUser("other@example.com");
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long other = persistUser(entityManager, "other@example.com");
         persistCv(owner, "a.pdf");
         persistCv(owner, "b.pdf");
         persistCv(other, "c.pdf");
@@ -192,26 +193,13 @@ class CvRepositoryTest {
 
     @Test
     void deleteAllByUserId_userWithoutCvs_changesNothing() {
-        Long withoutCvs = persistUser("owner@example.com");
-        Long other = persistUser("other@example.com");
+        Long withoutCvs = persistUser(entityManager, "owner@example.com");
+        Long other = persistUser(entityManager, "other@example.com");
         persistCv(other, "a.pdf");
 
         assertThatCode(() -> cvRepository.deleteAllByUserId(withoutCvs)).doesNotThrowAnyException();
 
         assertThat(countCvsInDatabase(other)).isEqualTo(1);
-    }
-
-    // Inserted with SQL so this module's tests don't depend on the authentication module's User entity.
-    private Long persistUser(String email) {
-        Number id = (Number) entityManager.getEntityManager()
-                .createNativeQuery("""
-                        insert into user_account (public_id, email, password_hash, created_at, updated_at)
-                        values (:publicId, :email, 'hashed-password', now(), now())
-                        returning id""")
-                .setParameter("publicId", UUID.randomUUID())
-                .setParameter("email", email)
-                .getSingleResult();
-        return id.longValue();
     }
 
     private Cv persistCv(Long userId, String storageKey) {
@@ -227,10 +215,6 @@ class CvRepositoryTest {
     }
 
     private long countCvsInDatabase(Long userId) {
-        Number count = (Number) entityManager.getEntityManager()
-                .createNativeQuery("select count(*) from cv where user_account_id = :userId")
-                .setParameter("userId", userId)
-                .getSingleResult();
-        return count.longValue();
+        return countWhere(entityManager, "cv", "user_account_id", userId);
     }
 }
