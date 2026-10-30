@@ -24,6 +24,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -85,7 +86,6 @@ class ConfigurationServiceTest {
         assertThat(saved.getWorkMode()).isEqualTo(WorkMode.REMOTE);
         assertThat(response).isEqualTo(new ConfigurationResponse(saved.getPublicId(), NAME, DESCRIPTION,
                 JOB_POSITION, EXCLUDED_KEYWORDS, TECHNOLOGIES, EXPERIENCE, LOCATION, WorkMode.REMOTE, CREATED_AT));
-        verify(searchProcessApi).findOwnedSearchProcessIdByUser(SEARCH_PROCESS_PUBLIC_ID, USER_ID);
     }
 
     @Test
@@ -181,8 +181,7 @@ class ConfigurationServiceTest {
 
     private void givenOwnProcessAndSaveReturnsArgument() {
         givenOwnProcess();
-        when(configurationRepository.save(any(Configuration.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(configurationRepository.save(any(Configuration.class))).thenAnswer(returnsFirstArg());
     }
 
     private ConfigurationResponse createWith(String name, String jobPosition, String description, WorkMode workMode) {

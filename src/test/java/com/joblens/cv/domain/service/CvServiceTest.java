@@ -37,6 +37,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -94,7 +95,7 @@ class CvServiceTest {
     @Test
     void upload_oneCvBelowLimit_savesCvAndReturnsResponse() {
         givenValidUpload();
-        when(cvRepository.save(any(Cv.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(cvRepository.save(any(Cv.class))).thenAnswer(returnsFirstArg());
 
         CvResponse response = cvService.upload(AUTHENTICATED_USER, file);
 
@@ -110,7 +111,7 @@ class CvServiceTest {
     @Test
     void upload_validPdf_storesUploadedBytesUnderSavedStorageKey() throws IOException {
         givenValidUpload();
-        when(cvRepository.save(any(Cv.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(cvRepository.save(any(Cv.class))).thenAnswer(returnsFirstArg());
 
         cvService.upload(AUTHENTICATED_USER, file);
 
@@ -124,7 +125,7 @@ class CvServiceTest {
     @Test
     void upload_validPdf_validatesCountsExtractsStoresAndSavesInOrder() {
         givenValidUpload();
-        when(cvRepository.save(any(Cv.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(cvRepository.save(any(Cv.class))).thenAnswer(returnsFirstArg());
 
         cvService.upload(AUTHENTICATED_USER, file);
 
@@ -284,7 +285,6 @@ class CvServiceTest {
         Optional<Long> cvId = cvService.findOwnedCvIdByUser(publicId, USER_ID);
 
         assertThat(cvId).contains(7L);
-        verify(cvRepository).findIdByPublicIdAndUserId(publicId, USER_ID);
     }
 
     // Also covers another user's CV: the lookup is scoped to the given user's id.
@@ -304,7 +304,6 @@ class CvServiceTest {
         when(cvRepository.findPublicIdById(7L)).thenReturn(Optional.of(publicId));
 
         assertThat(cvService.findPublicIdById(7L)).contains(publicId);
-        verify(cvRepository).findPublicIdById(7L);
     }
 
     @Test

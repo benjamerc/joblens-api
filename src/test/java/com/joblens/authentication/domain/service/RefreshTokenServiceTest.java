@@ -13,7 +13,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -25,6 +24,7 @@ import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.Optional;
 
+import static com.joblens.support.TestUsers.persistedUser;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -52,8 +52,7 @@ class RefreshTokenServiceTest {
     void setUp() {
         service = new RefreshTokenService(refreshTokenRepository, new RefreshTokenProperties(TTL),
                 Clock.fixed(NOW, ZoneOffset.UTC));
-        user = new User("user@example.com", "hash");
-        ReflectionTestUtils.setField(user, "id", USER_ID);
+        user = persistedUser(USER_ID, "user@example.com", "hash");
     }
 
     @Test

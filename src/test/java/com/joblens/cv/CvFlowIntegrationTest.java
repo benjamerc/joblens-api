@@ -5,11 +5,6 @@ import com.joblens.cv.api.CvApi;
 import com.joblens.cv.infrastructure.storage.StorageProperties;
 import com.joblens.support.DatabaseCleaner;
 import com.joblens.support.FlowIntegrationTest;
-import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPage;
-import org.apache.pdfbox.pdmodel.PDPageContentStream;
-import org.apache.pdfbox.pdmodel.font.PDType1Font;
-import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,9 +19,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.FileSystemUtils;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -35,6 +28,7 @@ import java.util.stream.Stream;
 import static com.joblens.support.AuthFlowRequests.bearer;
 import static com.joblens.support.AuthFlowRequests.deleteAccount;
 import static com.joblens.support.AuthFlowRequests.registerAndLogin;
+import static com.joblens.support.PdfTestFiles.pdf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -171,24 +165,5 @@ class CvFlowIntegrationTest {
 
     private static String publicIdFrom(MvcResult uploadResult) throws Exception {
         return JsonPath.read(uploadResult.getResponse().getContentAsString(), "$.publicId");
-    }
-
-    private static byte[] pdf(String text) {
-        try (PDDocument document = new PDDocument()) {
-            PDPage page = new PDPage();
-            document.addPage(page);
-            try (PDPageContentStream content = new PDPageContentStream(document, page)) {
-                content.beginText();
-                content.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
-                content.newLineAtOffset(50, 700);
-                content.showText(text);
-                content.endText();
-            }
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            document.save(out);
-            return out.toByteArray();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
     }
 }

@@ -6,13 +6,10 @@ import com.joblens.cv.domain.exception.CvFilePageCountExceededException;
 import com.joblens.cv.domain.exception.CvFileTextLengthExceededException;
 import com.joblens.cv.domain.exception.CvFileWithoutTextException;
 import com.joblens.cv.infrastructure.CvProperties;
+import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
-import org.apache.pdfbox.pdmodel.PDPage;
-import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
-import org.apache.pdfbox.pdmodel.font.PDType1Font;
-import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
 
@@ -22,6 +19,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
+import static com.joblens.support.PdfTestFiles.pdf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -120,49 +118,17 @@ class PdfTextExtractorTest {
                 .hasMessage(PARSE_ERROR);
     }
 
-    // A null entry adds a blank page.
-    private static byte[] pdf(String... pageTexts) {
-        try (PDDocument document = document(pageTexts)) {
-            return toBytes(document);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
     // The user password is required to open the file, so loading it without one fails.
     private static byte[] encryptedPdf(String text) {
-        try (PDDocument document = document(text)) {
+        try (PDDocument document = Loader.loadPDF(pdf(text))) {
             StandardProtectionPolicy policy = new StandardProtectionPolicy("owner", "user", new AccessPermission());
             policy.setEncryptionKeyLength(128);
             document.protect(policy);
-            return toBytes(document);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            document.save(out);
+            return out.toByteArray();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-    }
-
-    private static PDDocument document(String... pageTexts) throws IOException {
-        PDDocument document = new PDDocument();
-        PDType1Font font = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
-        for (String text : pageTexts) {
-            PDPage page = new PDPage();
-            document.addPage(page);
-            if (text != null) {
-                try (PDPageContentStream content = new PDPageContentStream(document, page)) {
-                    content.beginText();
-                    content.setFont(font, 12);
-                    content.newLineAtOffset(50, 700);
-                    content.showText(text);
-                    content.endText();
-                }
-            }
-        }
-        return document;
-    }
-
-    private static byte[] toBytes(PDDocument document) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        document.save(out);
-        return out.toByteArray();
     }
 }

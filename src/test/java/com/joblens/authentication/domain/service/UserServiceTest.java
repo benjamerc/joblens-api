@@ -22,6 +22,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.time.Instant;
 import java.util.Optional;
 
+import static com.joblens.support.TestUsers.persistedUser;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -67,8 +68,7 @@ class UserServiceTest {
 
     @BeforeEach
     void setUp() {
-        user = new User(EMAIL, PASSWORD_HASH);
-        ReflectionTestUtils.setField(user, "id", USER_ID);
+        user = persistedUser(USER_ID, EMAIL, PASSWORD_HASH);
         ReflectionTestUtils.setField(user, "createdAt", CREATED_AT);
         ReflectionTestUtils.setField(user, "updatedAt", UPDATED_AT);
         authenticatedUser = new AuthenticatedUser(USER_ID, user.getPublicId());

@@ -8,11 +8,11 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Optional;
 import java.util.UUID;
 
+import static com.joblens.support.TestUsers.persistedUser;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -35,8 +35,7 @@ class JwtAccessTokenAuthenticatorTest {
 
     @Test
     void authenticate_validTokenAndExistingUser_returnsAuthenticatedUser() {
-        User user = new User("user@example.com", "hash");
-        ReflectionTestUtils.setField(user, "id", 42L);
+        User user = persistedUser(42L, "user@example.com", "hash");
         when(jwtService.extractUserPublicId(TOKEN)).thenReturn(Optional.of(user.getPublicId()));
         when(userRepository.findByPublicId(user.getPublicId())).thenReturn(Optional.of(user));
 

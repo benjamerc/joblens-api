@@ -94,8 +94,6 @@ class SearchProcessControllerTest {
 
         expectProcessJson(postJson(CREATE_JSON)
                 .andExpect(status().isCreated()), SEARCH_PROCESS_RESPONSE);
-
-        verify(searchProcessService).create(AUTHENTICATED_USER, NAME, DESCRIPTION);
     }
 
     @Test
@@ -206,8 +204,6 @@ class SearchProcessControllerTest {
 
         expectProcessJson(mockMvc.perform(authenticated(get("/search-processes/" + SEARCH_PROCESS_ID)))
                 .andExpect(status().isOk()), SEARCH_PROCESS_RESPONSE);
-
-        verify(searchProcessService).get(AUTHENTICATED_USER, SEARCH_PROCESS_ID);
     }
 
     @Test
@@ -244,8 +240,6 @@ class SearchProcessControllerTest {
 
         expectProcessJson(putJson(SEARCH_PROCESS_ID, CREATE_JSON)
                 .andExpect(status().isOk()), SEARCH_PROCESS_RESPONSE);
-
-        verify(searchProcessService).update(AUTHENTICATED_USER, SEARCH_PROCESS_ID, NAME, DESCRIPTION);
     }
 
     @ParameterizedTest
@@ -309,8 +303,6 @@ class SearchProcessControllerTest {
 
         expectProcessJson(mockMvc.perform(authenticated(post("/search-processes/" + SEARCH_PROCESS_ID + "/pause")))
                 .andExpect(status().isOk()), PAUSED_RESPONSE);
-
-        verify(searchProcessService).pause(AUTHENTICATED_USER, SEARCH_PROCESS_ID);
     }
 
     @Test
@@ -347,8 +339,6 @@ class SearchProcessControllerTest {
 
         expectProcessJson(mockMvc.perform(authenticated(post("/search-processes/" + SEARCH_PROCESS_ID + "/resume")))
                 .andExpect(status().isOk()), SEARCH_PROCESS_RESPONSE);
-
-        verify(searchProcessService).resume(AUTHENTICATED_USER, SEARCH_PROCESS_ID);
     }
 
     @Test
@@ -386,8 +376,6 @@ class SearchProcessControllerTest {
 
         expectProcessJson(mockMvc.perform(authenticated(put(ASSIGN_CV_PATH)))
                 .andExpect(status().isOk()), ASSIGNED_CV_RESPONSE);
-
-        verify(searchProcessService).assignCv(AUTHENTICATED_USER, SEARCH_PROCESS_ID, CV_ID);
     }
 
     @Test
@@ -446,8 +434,6 @@ class SearchProcessControllerTest {
 
         expectProcessJson(mockMvc.perform(authenticated(put(ASSIGN_CONFIGURATION_PATH)))
                 .andExpect(status().isOk()), ASSIGNED_CONFIGURATION_RESPONSE);
-
-        verify(searchProcessService).assignConfiguration(AUTHENTICATED_USER, SEARCH_PROCESS_ID, CONFIGURATION_ID);
     }
 
     @Test

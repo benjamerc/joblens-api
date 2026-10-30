@@ -53,7 +53,6 @@ class ConfigurationApiServiceTest {
                 configurationApiService.findOwnedConfigurationIdBySearchProcess(publicId, SEARCH_PROCESS_ID);
 
         assertThat(configurationId).contains(11L);
-        verify(configurationRepository).findIdByPublicIdAndSearchProcessId(publicId, SEARCH_PROCESS_ID);
     }
 
     // Also covers another process's configuration: the lookup is scoped to the given search process's id.
@@ -75,7 +74,6 @@ class ConfigurationApiServiceTest {
         when(configurationRepository.findPublicIdById(11L)).thenReturn(Optional.of(publicId));
 
         assertThat(configurationApiService.findPublicIdById(11L)).contains(publicId);
-        verify(configurationRepository).findPublicIdById(11L);
     }
 
     @Test

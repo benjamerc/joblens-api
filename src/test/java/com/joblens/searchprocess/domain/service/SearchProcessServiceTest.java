@@ -29,6 +29,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.inOrder;
@@ -68,8 +69,7 @@ class SearchProcessServiceTest {
 
     @Test
     void create_validValues_savesActiveProcessForUserAndReturnsResponse() {
-        when(searchProcessRepository.save(any(SearchProcess.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(searchProcessRepository.save(any(SearchProcess.class))).thenAnswer(returnsFirstArg());
 
         SearchProcessResponse response = searchProcessService.create(AUTHENTICATED_USER, NAME, DESCRIPTION);
 
@@ -86,8 +86,7 @@ class SearchProcessServiceTest {
 
     @Test
     void create_nameWithSurroundingSpaces_savesTrimmedName() {
-        when(searchProcessRepository.save(any(SearchProcess.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(searchProcessRepository.save(any(SearchProcess.class))).thenAnswer(returnsFirstArg());
 
         searchProcessService.create(AUTHENTICATED_USER, "  Backend jobs  ", DESCRIPTION);
 
@@ -96,8 +95,7 @@ class SearchProcessServiceTest {
 
     @Test
     void create_descriptionWithSurroundingSpaces_savesTrimmedDescription() {
-        when(searchProcessRepository.save(any(SearchProcess.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(searchProcessRepository.save(any(SearchProcess.class))).thenAnswer(returnsFirstArg());
 
         searchProcessService.create(AUTHENTICATED_USER, NAME, "  text  ");
 
@@ -108,8 +106,7 @@ class SearchProcessServiceTest {
     @NullSource
     @ValueSource(strings = {"", "   "})
     void create_nullOrBlankDescription_savesNullDescription(String description) {
-        when(searchProcessRepository.save(any(SearchProcess.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(searchProcessRepository.save(any(SearchProcess.class))).thenAnswer(returnsFirstArg());
 
         searchProcessService.create(AUTHENTICATED_USER, NAME, description);
 
@@ -148,40 +145,32 @@ class SearchProcessServiceTest {
 
     @Test
     void get_ownProcess_returnsResponseWithAllFieldsMapped() {
-        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        SearchProcess searchProcess = givenOwnProcess();
         searchProcess.pause();
         ReflectionTestUtils.setField(searchProcess, "createdAt", CREATED_AT);
         ReflectionTestUtils.setField(searchProcess, "updatedAt", UPDATED_AT);
-        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
-                .thenReturn(Optional.of(searchProcess));
 
         SearchProcessResponse response = searchProcessService.get(AUTHENTICATED_USER, searchProcess.getPublicId());
 
         assertThat(response).isEqualTo(new SearchProcessResponse(searchProcess.getPublicId(), NAME, DESCRIPTION,
                 SearchProcessStatus.PAUSED, null, null, CREATED_AT, UPDATED_AT));
-        verify(searchProcessRepository).findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID);
     }
 
     @Test
     void get_processWithCv_returnsCvPublicId() {
-        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        SearchProcess searchProcess = givenOwnProcess();
         searchProcess.assignCv(7L);
         UUID cvPublicId = UUID.randomUUID();
-        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
-                .thenReturn(Optional.of(searchProcess));
         when(cvApi.findPublicIdById(7L)).thenReturn(Optional.of(cvPublicId));
 
         SearchProcessResponse response = searchProcessService.get(AUTHENTICATED_USER, searchProcess.getPublicId());
 
         assertThat(response.cvPublicId()).isEqualTo(cvPublicId);
-        verify(cvApi).findPublicIdById(7L);
     }
 
     @Test
     void get_processWithoutCv_returnsNullCvPublicIdWithoutCallingCvApi() {
-        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
-        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
-                .thenReturn(Optional.of(searchProcess));
+        SearchProcess searchProcess = givenOwnProcess();
 
         SearchProcessResponse response = searchProcessService.get(AUTHENTICATED_USER, searchProcess.getPublicId());
 
@@ -191,24 +180,19 @@ class SearchProcessServiceTest {
 
     @Test
     void get_processWithCurrentConfiguration_returnsCurrentConfigurationPublicId() {
-        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        SearchProcess searchProcess = givenOwnProcess();
         searchProcess.assignConfiguration(11L);
         UUID configurationPublicId = UUID.randomUUID();
-        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
-                .thenReturn(Optional.of(searchProcess));
         when(configurationApi.findPublicIdById(11L)).thenReturn(Optional.of(configurationPublicId));
 
         SearchProcessResponse response = searchProcessService.get(AUTHENTICATED_USER, searchProcess.getPublicId());
 
         assertThat(response.currentConfigurationPublicId()).isEqualTo(configurationPublicId);
-        verify(configurationApi).findPublicIdById(11L);
     }
 
     @Test
     void get_processWithoutCurrentConfiguration_returnsNullCurrentConfigurationPublicIdWithoutCallingConfigurationApi() {
-        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
-        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
-                .thenReturn(Optional.of(searchProcess));
+        SearchProcess searchProcess = givenOwnProcess();
 
         SearchProcessResponse response = searchProcessService.get(AUTHENTICATED_USER, searchProcess.getPublicId());
 
@@ -219,8 +203,7 @@ class SearchProcessServiceTest {
     // Also covers another user's process: the lookup is scoped to the authenticated user's id.
     @Test
     void get_processNotFoundForUser_throwsSearchProcessNotFoundException() {
-        UUID publicId = UUID.randomUUID();
-        when(searchProcessRepository.findByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.empty());
+        UUID publicId = givenProcessNotFound();
 
         assertThatThrownBy(() -> searchProcessService.get(AUTHENTICATED_USER, publicId))
                 .isInstanceOf(SearchProcessNotFoundException.class);
@@ -230,9 +213,7 @@ class SearchProcessServiceTest {
 
     @Test
     void update_ownProcess_updatesNameAndDescriptionAndFlushes() {
-        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
-        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
-                .thenReturn(Optional.of(searchProcess));
+        SearchProcess searchProcess = givenOwnProcess();
 
         SearchProcessResponse response = searchProcessService.update(AUTHENTICATED_USER, searchProcess.getPublicId(),
                 "Frontend jobs", "React roles in Barcelona");
@@ -242,15 +223,12 @@ class SearchProcessServiceTest {
         assertThat(response.publicId()).isEqualTo(searchProcess.getPublicId());
         assertThat(response.name()).isEqualTo("Frontend jobs");
         assertThat(response.description()).isEqualTo("React roles in Barcelona");
-        verify(searchProcessRepository).findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID);
         verify(searchProcessRepository).flush();
     }
 
     @Test
     void update_nullDescription_clearsDescription() {
-        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
-        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
-                .thenReturn(Optional.of(searchProcess));
+        SearchProcess searchProcess = givenOwnProcess();
 
         SearchProcessResponse response = searchProcessService.update(AUTHENTICATED_USER, searchProcess.getPublicId(),
                 NAME, null);
@@ -261,11 +239,9 @@ class SearchProcessServiceTest {
 
     @Test
     void update_ownProcess_keepsStatusCvAndConfigurationUnchanged() {
-        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        SearchProcess searchProcess = givenOwnProcess();
         searchProcess.assignCv(7L);
         searchProcess.assignConfiguration(9L);
-        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
-                .thenReturn(Optional.of(searchProcess));
 
         searchProcessService.update(AUTHENTICATED_USER, searchProcess.getPublicId(), "Frontend jobs", null);
 
@@ -277,10 +253,8 @@ class SearchProcessServiceTest {
 
     @Test
     void update_pausedProcess_updatesAndKeepsPausedStatus() {
-        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        SearchProcess searchProcess = givenOwnProcess();
         searchProcess.pause();
-        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
-                .thenReturn(Optional.of(searchProcess));
 
         SearchProcessResponse response = searchProcessService.update(AUTHENTICATED_USER, searchProcess.getPublicId(),
                 "Frontend jobs", DESCRIPTION);
@@ -292,8 +266,7 @@ class SearchProcessServiceTest {
     // Also covers another user's process: the lookup is scoped to the authenticated user's id.
     @Test
     void update_processNotFoundForUser_throwsSearchProcessNotFoundException() {
-        UUID publicId = UUID.randomUUID();
-        when(searchProcessRepository.findByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.empty());
+        UUID publicId = givenProcessNotFound();
 
         assertThatThrownBy(() -> searchProcessService.update(AUTHENTICATED_USER, publicId, NAME, DESCRIPTION))
                 .isInstanceOf(SearchProcessNotFoundException.class);
@@ -304,24 +277,19 @@ class SearchProcessServiceTest {
 
     @Test
     void pause_activeProcess_returnsPausedResponseAndFlushes() {
-        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
-        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
-                .thenReturn(Optional.of(searchProcess));
+        SearchProcess searchProcess = givenOwnProcess();
 
         SearchProcessResponse response = searchProcessService.pause(AUTHENTICATED_USER, searchProcess.getPublicId());
 
         assertThat(response.publicId()).isEqualTo(searchProcess.getPublicId());
         assertThat(response.status()).isEqualTo(SearchProcessStatus.PAUSED);
-        verify(searchProcessRepository).findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID);
         verify(searchProcessRepository).flush();
     }
 
     @Test
     void pause_alreadyPausedProcess_returnsPausedResponse() {
-        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        SearchProcess searchProcess = givenOwnProcess();
         searchProcess.pause();
-        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
-                .thenReturn(Optional.of(searchProcess));
 
         SearchProcessResponse response = searchProcessService.pause(AUTHENTICATED_USER, searchProcess.getPublicId());
 
@@ -331,8 +299,7 @@ class SearchProcessServiceTest {
     // Also covers another user's process: the lookup is scoped to the authenticated user's id.
     @Test
     void pause_processNotFoundForUser_throwsSearchProcessNotFoundException() {
-        UUID publicId = UUID.randomUUID();
-        when(searchProcessRepository.findByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.empty());
+        UUID publicId = givenProcessNotFound();
 
         assertThatThrownBy(() -> searchProcessService.pause(AUTHENTICATED_USER, publicId))
                 .isInstanceOf(SearchProcessNotFoundException.class);
@@ -343,24 +310,19 @@ class SearchProcessServiceTest {
 
     @Test
     void resume_pausedProcess_returnsActiveResponseAndFlushes() {
-        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        SearchProcess searchProcess = givenOwnProcess();
         searchProcess.pause();
-        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
-                .thenReturn(Optional.of(searchProcess));
 
         SearchProcessResponse response = searchProcessService.resume(AUTHENTICATED_USER, searchProcess.getPublicId());
 
         assertThat(response.publicId()).isEqualTo(searchProcess.getPublicId());
         assertThat(response.status()).isEqualTo(SearchProcessStatus.ACTIVE);
-        verify(searchProcessRepository).findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID);
         verify(searchProcessRepository).flush();
     }
 
     @Test
     void resume_alreadyActiveProcess_returnsActiveResponse() {
-        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
-        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
-                .thenReturn(Optional.of(searchProcess));
+        SearchProcess searchProcess = givenOwnProcess();
 
         SearchProcessResponse response = searchProcessService.resume(AUTHENTICATED_USER, searchProcess.getPublicId());
 
@@ -370,8 +332,7 @@ class SearchProcessServiceTest {
     // Also covers another user's process: the lookup is scoped to the authenticated user's id.
     @Test
     void resume_processNotFoundForUser_throwsSearchProcessNotFoundException() {
-        UUID publicId = UUID.randomUUID();
-        when(searchProcessRepository.findByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.empty());
+        UUID publicId = givenProcessNotFound();
 
         assertThatThrownBy(() -> searchProcessService.resume(AUTHENTICATED_USER, publicId))
                 .isInstanceOf(SearchProcessNotFoundException.class);
@@ -382,10 +343,8 @@ class SearchProcessServiceTest {
 
     @Test
     void assignCv_ownProcessAndOwnCv_assignsCvIdAndFlushes() {
-        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        SearchProcess searchProcess = givenOwnProcess();
         UUID cvPublicId = UUID.randomUUID();
-        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
-                .thenReturn(Optional.of(searchProcess));
         when(cvApi.findOwnedCvIdByUser(cvPublicId, USER_ID)).thenReturn(Optional.of(7L));
         when(cvApi.findPublicIdById(7L)).thenReturn(Optional.of(cvPublicId));
 
@@ -395,18 +354,14 @@ class SearchProcessServiceTest {
         assertThat(searchProcess.getCvId()).isEqualTo(7L);
         assertThat(response.publicId()).isEqualTo(searchProcess.getPublicId());
         assertThat(response.cvPublicId()).isEqualTo(cvPublicId);
-        verify(searchProcessRepository).findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID);
-        verify(cvApi).findOwnedCvIdByUser(cvPublicId, USER_ID);
         verify(searchProcessRepository).flush();
     }
 
     @Test
     void assignCv_processWithCv_replacesCvId() {
-        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        SearchProcess searchProcess = givenOwnProcess();
         searchProcess.assignCv(7L);
         UUID cvPublicId = UUID.randomUUID();
-        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
-                .thenReturn(Optional.of(searchProcess));
         when(cvApi.findOwnedCvIdByUser(cvPublicId, USER_ID)).thenReturn(Optional.of(8L));
 
         searchProcessService.assignCv(AUTHENTICATED_USER, searchProcess.getPublicId(), cvPublicId);
@@ -417,8 +372,7 @@ class SearchProcessServiceTest {
     // Also covers another user's process: the lookup is scoped to the authenticated user's id.
     @Test
     void assignCv_processNotFoundForUser_throwsSearchProcessNotFoundException() {
-        UUID publicId = UUID.randomUUID();
-        when(searchProcessRepository.findByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.empty());
+        UUID publicId = givenProcessNotFound();
 
         assertThatThrownBy(() -> searchProcessService.assignCv(AUTHENTICATED_USER, publicId, UUID.randomUUID()))
                 .isInstanceOf(SearchProcessNotFoundException.class);
@@ -429,11 +383,9 @@ class SearchProcessServiceTest {
     // Also covers another user's CV: the lookup is scoped to the authenticated user's id.
     @Test
     void assignCv_cvNotFoundForUser_throwsCvToAssignNotFoundExceptionAndKeepsCv() {
-        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        SearchProcess searchProcess = givenOwnProcess();
         searchProcess.assignCv(7L);
         UUID cvPublicId = UUID.randomUUID();
-        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
-                .thenReturn(Optional.of(searchProcess));
         when(cvApi.findOwnedCvIdByUser(cvPublicId, USER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> searchProcessService.assignCv(AUTHENTICATED_USER, searchProcess.getPublicId(),
@@ -447,10 +399,8 @@ class SearchProcessServiceTest {
 
     @Test
     void assignConfiguration_ownProcessAndProcessConfiguration_assignsConfigurationIdAndFlushes() {
-        SearchProcess searchProcess = persistedSearchProcess();
+        SearchProcess searchProcess = givenOwnProcess(persistedSearchProcess());
         UUID configurationPublicId = UUID.randomUUID();
-        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
-                .thenReturn(Optional.of(searchProcess));
         when(configurationApi.findOwnedConfigurationIdBySearchProcess(configurationPublicId, SEARCH_PROCESS_ID))
                 .thenReturn(Optional.of(11L));
         when(configurationApi.findPublicIdById(11L)).thenReturn(Optional.of(configurationPublicId));
@@ -461,18 +411,14 @@ class SearchProcessServiceTest {
         assertThat(searchProcess.getCurrentConfigurationId()).isEqualTo(11L);
         assertThat(response.publicId()).isEqualTo(searchProcess.getPublicId());
         assertThat(response.currentConfigurationPublicId()).isEqualTo(configurationPublicId);
-        verify(searchProcessRepository).findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID);
-        verify(configurationApi).findOwnedConfigurationIdBySearchProcess(configurationPublicId, SEARCH_PROCESS_ID);
         verify(searchProcessRepository).flush();
     }
 
     @Test
     void assignConfiguration_processWithConfiguration_replacesConfigurationId() {
-        SearchProcess searchProcess = persistedSearchProcess();
+        SearchProcess searchProcess = givenOwnProcess(persistedSearchProcess());
         searchProcess.assignConfiguration(11L);
         UUID configurationPublicId = UUID.randomUUID();
-        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
-                .thenReturn(Optional.of(searchProcess));
         when(configurationApi.findOwnedConfigurationIdBySearchProcess(configurationPublicId, SEARCH_PROCESS_ID))
                 .thenReturn(Optional.of(12L));
 
@@ -485,8 +431,7 @@ class SearchProcessServiceTest {
     // Also covers another user's process: the lookup is scoped to the authenticated user's id.
     @Test
     void assignConfiguration_processNotFoundForUser_throwsSearchProcessNotFoundException() {
-        UUID publicId = UUID.randomUUID();
-        when(searchProcessRepository.findByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.empty());
+        UUID publicId = givenProcessNotFound();
 
         assertThatThrownBy(() -> searchProcessService.assignConfiguration(AUTHENTICATED_USER, publicId,
                 UUID.randomUUID()))
@@ -498,11 +443,9 @@ class SearchProcessServiceTest {
     // Also covers another process's configuration: the lookup is scoped to the search process's id.
     @Test
     void assignConfiguration_configurationNotFoundForProcess_throwsConfigurationToAssignNotFoundExceptionAndKeepsConfiguration() {
-        SearchProcess searchProcess = persistedSearchProcess();
+        SearchProcess searchProcess = givenOwnProcess(persistedSearchProcess());
         searchProcess.assignConfiguration(11L);
         UUID configurationPublicId = UUID.randomUUID();
-        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
-                .thenReturn(Optional.of(searchProcess));
         when(configurationApi.findOwnedConfigurationIdBySearchProcess(configurationPublicId, SEARCH_PROCESS_ID))
                 .thenReturn(Optional.empty());
 
@@ -517,10 +460,8 @@ class SearchProcessServiceTest {
 
     @Test
     void delete_ownProcess_clearsCurrentConfigurationFlushesAndDeletesConfigurationsThenProcess() {
-        SearchProcess searchProcess = persistedSearchProcess();
+        SearchProcess searchProcess = givenOwnProcess(persistedSearchProcess());
         searchProcess.assignConfiguration(11L);
-        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
-                .thenReturn(Optional.of(searchProcess));
         // The current configuration must already be cleared when the flush runs.
         doAnswer(invocation -> {
             assertThat(searchProcess.getCurrentConfigurationId()).isNull();
@@ -530,7 +471,6 @@ class SearchProcessServiceTest {
         searchProcessService.delete(AUTHENTICATED_USER, searchProcess.getPublicId());
 
         assertThat(searchProcess.getCurrentConfigurationId()).isNull();
-        verify(searchProcessRepository).findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID);
         InOrder inOrder = inOrder(searchProcessRepository, configurationApi);
         inOrder.verify(searchProcessRepository).flush();
         inOrder.verify(configurationApi).deleteAllForSearchProcesses(List.of(SEARCH_PROCESS_ID));
@@ -540,8 +480,7 @@ class SearchProcessServiceTest {
     // Also covers another user's process: the lookup is scoped to the authenticated user's id.
     @Test
     void delete_processNotFoundForUser_throwsSearchProcessNotFoundException() {
-        UUID publicId = UUID.randomUUID();
-        when(searchProcessRepository.findByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.empty());
+        UUID publicId = givenProcessNotFound();
 
         assertThatThrownBy(() -> searchProcessService.delete(AUTHENTICATED_USER, publicId))
                 .isInstanceOf(SearchProcessNotFoundException.class);
@@ -586,7 +525,6 @@ class SearchProcessServiceTest {
         Optional<Long> searchProcessId = searchProcessService.findOwnedSearchProcessIdByUser(publicId, USER_ID);
 
         assertThat(searchProcessId).contains(7L);
-        verify(searchProcessRepository).findIdByPublicIdAndUserId(publicId, USER_ID);
     }
 
     // Also covers another user's process: the lookup is scoped to the given user's id.
@@ -596,6 +534,22 @@ class SearchProcessServiceTest {
         when(searchProcessRepository.findIdByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.empty());
 
         assertThat(searchProcessService.findOwnedSearchProcessIdByUser(publicId, USER_ID)).isEmpty();
+    }
+
+    private SearchProcess givenOwnProcess() {
+        return givenOwnProcess(new SearchProcess(USER_ID, NAME, DESCRIPTION));
+    }
+
+    private SearchProcess givenOwnProcess(SearchProcess searchProcess) {
+        when(searchProcessRepository.findByPublicIdAndUserId(searchProcess.getPublicId(), USER_ID))
+                .thenReturn(Optional.of(searchProcess));
+        return searchProcess;
+    }
+
+    private UUID givenProcessNotFound() {
+        UUID publicId = UUID.randomUUID();
+        when(searchProcessRepository.findByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.empty());
+        return publicId;
     }
 
     // The configuration lookup is scoped to the process's internal id, which only the database assigns.

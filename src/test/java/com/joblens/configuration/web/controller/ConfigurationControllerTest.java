@@ -97,9 +97,6 @@ class ConfigurationControllerTest {
                 .andExpect(jsonPath("$.createdAt").value("2026-01-15T10:00:00Z"))
                 .andExpect(jsonPath("$.id").doesNotExist())
                 .andExpect(jsonPath("$.searchProcessId").doesNotExist());
-
-        verify(configurationService).create(AUTHENTICATED_USER, SEARCH_PROCESS_ID, NAME, DESCRIPTION, JOB_POSITION,
-                EXCLUDED_KEYWORDS, TECHNOLOGIES, EXPERIENCE, LOCATION, WorkMode.REMOTE);
     }
 
     @Test
