@@ -6,9 +6,7 @@ import com.joblens.authentication.domain.exception.InvalidCredentialsException;
 import com.joblens.authentication.domain.exception.RefreshTokenExpiredException;
 import com.joblens.authentication.domain.exception.RefreshTokenNotFoundException;
 import com.joblens.authentication.domain.exception.RefreshTokenRevokedException;
-import com.joblens.infrastructure.config.ClockConfig;
-import com.joblens.infrastructure.security.SecurityConfig;
-import com.joblens.infrastructure.security.SecurityErrorHandler;
+import com.joblens.support.ImportWebSecurity;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
@@ -41,8 +39,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(GlobalExceptionHandlerTest.ThrowingController.class)
-@Import({GlobalExceptionHandlerTest.ThrowingController.class, ErrorResponseFactory.class, ClockConfig.class,
-        SecurityConfig.class, SecurityErrorHandler.class})
+@ImportWebSecurity
+@Import(GlobalExceptionHandlerTest.ThrowingController.class)
 class GlobalExceptionHandlerTest {
 
     @Autowired

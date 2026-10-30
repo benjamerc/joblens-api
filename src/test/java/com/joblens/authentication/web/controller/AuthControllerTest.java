@@ -8,21 +8,22 @@ import com.joblens.authentication.domain.exception.RefreshTokenNotFoundException
 import com.joblens.authentication.domain.exception.RefreshTokenRevokedException;
 import com.joblens.authentication.domain.service.AuthService;
 import com.joblens.authentication.web.dto.response.AuthResponse;
-import com.joblens.infrastructure.config.ClockConfig;
-import com.joblens.infrastructure.exception.ErrorResponseFactory;
-import com.joblens.infrastructure.security.SecurityConfig;
-import com.joblens.infrastructure.security.SecurityErrorHandler;
+import com.joblens.support.ImportWebSecurity;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.util.stream.Stream;
+
+import static com.joblens.support.ApiErrorAssertions.expectError;
+import static com.joblens.support.ApiErrorAssertions.expectValidationError;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasItems;
 import static org.mockito.Mockito.doThrow;
@@ -35,7 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(AuthController.class)
-@Import({SecurityConfig.class, SecurityErrorHandler.class, ErrorResponseFactory.class, ClockConfig.class})
+@ImportWebSecurity
 class AuthControllerTest {
 
     private static final String EMAIL = "user@example.com";
@@ -243,28 +244,18 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.expiresInSeconds").value(900));
     }
 
-    @Test
-    void refresh_expiredToken_returns401RefreshTokenInvalid() throws Exception {
-        when(authService.refresh("old-refresh")).thenThrow(new RefreshTokenExpiredException());
+    @ParameterizedTest
+    @MethodSource("rejectedRefreshTokenErrors")
+    void refresh_rejectedToken_returns401RefreshTokenInvalid(RuntimeException exception) throws Exception {
+        when(authService.refresh("old-refresh")).thenThrow(exception);
 
         expectError(postJson("/auth/refresh", REFRESH_JSON), 401, "REFRESH_TOKEN_INVALID",
                 "The refresh token is invalid", "/auth/refresh");
     }
 
-    @Test
-    void refresh_unknownToken_returns401RefreshTokenInvalid() throws Exception {
-        when(authService.refresh("old-refresh")).thenThrow(new RefreshTokenNotFoundException());
-
-        expectError(postJson("/auth/refresh", REFRESH_JSON), 401, "REFRESH_TOKEN_INVALID",
-                "The refresh token is invalid", "/auth/refresh");
-    }
-
-    @Test
-    void refresh_revokedToken_returns401RefreshTokenInvalid() throws Exception {
-        when(authService.refresh("old-refresh")).thenThrow(new RefreshTokenRevokedException());
-
-        expectError(postJson("/auth/refresh", REFRESH_JSON), 401, "REFRESH_TOKEN_INVALID",
-                "The refresh token is invalid", "/auth/refresh");
+    private static Stream<RuntimeException> rejectedRefreshTokenErrors() {
+        return Stream.of(new RefreshTokenExpiredException(), new RefreshTokenNotFoundException(),
+                new RefreshTokenRevokedException());
     }
 
     @Test
@@ -310,19 +301,5 @@ class AuthControllerTest {
 
     private ResultActions postJson(String path, String body) throws Exception {
         return mockMvc.perform(post(path).contentType(MediaType.APPLICATION_JSON).content(body));
-    }
-
-    private ResultActions expectValidationError(ResultActions result, String path) throws Exception {
-        return expectError(result, 400, "VALIDATION_ERROR", "Validation failed for the request", path);
-    }
-
-    private ResultActions expectError(ResultActions result, int status, String code, String message,
-                                      String path) throws Exception {
-        return result
-                .andExpect(status().is(status))
-                .andExpect(jsonPath("$.code").value(code))
-                .andExpect(jsonPath("$.message").value(message))
-                .andExpect(jsonPath("$.path").value(path))
-                .andExpect(jsonPath("$.timestamp").exists());
     }
 }

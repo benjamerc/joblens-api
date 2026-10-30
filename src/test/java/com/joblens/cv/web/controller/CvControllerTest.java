@@ -1,7 +1,6 @@
 package com.joblens.cv.web.controller;
 
 import com.joblens.authentication.api.AccessTokenAuthenticator;
-import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.cv.domain.exception.CvFileEmptyException;
 import com.joblens.cv.domain.exception.CvFileEncryptedException;
 import com.joblens.cv.domain.exception.CvFileInvalidFormatException;
@@ -17,10 +16,7 @@ import com.joblens.cv.domain.exception.FileStorageException;
 import com.joblens.cv.domain.service.CvFile;
 import com.joblens.cv.domain.service.CvService;
 import com.joblens.cv.web.dto.response.CvResponse;
-import com.joblens.infrastructure.config.ClockConfig;
-import com.joblens.infrastructure.exception.ErrorResponseFactory;
-import com.joblens.infrastructure.security.SecurityConfig;
-import com.joblens.infrastructure.security.SecurityErrorHandler;
+import com.joblens.support.ImportWebSecurity;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -29,14 +25,12 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -49,6 +43,11 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 
+import static com.joblens.support.ApiErrorAssertions.expectError;
+import static com.joblens.support.ApiErrorAssertions.expectUnauthorized;
+import static com.joblens.support.TestAuth.ACCESS_TOKEN;
+import static com.joblens.support.TestAuth.AUTHENTICATED_USER;
+import static com.joblens.support.TestAuth.authenticated;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
@@ -65,12 +64,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(CvController.class)
-@Import({SecurityConfig.class, SecurityErrorHandler.class, ErrorResponseFactory.class, ClockConfig.class})
+@ImportWebSecurity
 class CvControllerTest {
 
-    private static final String ACCESS_TOKEN = "valid-access-token";
-    private static final AuthenticatedUser AUTHENTICATED_USER =
-            new AuthenticatedUser(42L, UUID.fromString("3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b"));
     private static final UUID CV_ID = UUID.fromString("9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d");
     private static final String FILE_NAME = "cv.pdf";
     private static final byte[] BYTES = "%PDF-1.7 content".getBytes(StandardCharsets.US_ASCII);
@@ -250,25 +246,7 @@ class CvControllerTest {
         return new MockMultipartFile("file", FILE_NAME, MediaType.APPLICATION_PDF_VALUE, BYTES);
     }
 
-    private <B extends AbstractMockHttpServletRequestBuilder<B>> B authenticated(B request) {
-        return request.header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN);
-    }
-
     private ResultActions upload() throws Exception {
         return mockMvc.perform(authenticated(multipart("/cvs").file(pdfFile())));
-    }
-
-    private void expectUnauthorized(ResultActions result, String path) throws Exception {
-        expectError(result, 401, "ACCESS_TOKEN_INVALID", "The access token is invalid or has expired", path);
-    }
-
-    private ResultActions expectError(ResultActions result, int status, String code, String message,
-                                      String path) throws Exception {
-        return result
-                .andExpect(status().is(status))
-                .andExpect(jsonPath("$.code").value(code))
-                .andExpect(jsonPath("$.message").value(message))
-                .andExpect(jsonPath("$.path").value(path))
-                .andExpect(jsonPath("$.timestamp").exists());
     }
 }

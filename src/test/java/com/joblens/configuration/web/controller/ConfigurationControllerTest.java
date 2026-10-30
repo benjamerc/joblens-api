@@ -1,33 +1,33 @@
 package com.joblens.configuration.web.controller;
 
 import com.joblens.authentication.api.AccessTokenAuthenticator;
-import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.configuration.domain.entity.WorkMode;
 import com.joblens.configuration.domain.exception.SearchProcessForConfigurationNotFoundException;
 import com.joblens.configuration.domain.service.ConfigurationService;
 import com.joblens.configuration.web.dto.response.ConfigurationResponse;
-import com.joblens.infrastructure.config.ClockConfig;
-import com.joblens.infrastructure.exception.ErrorResponseFactory;
-import com.joblens.infrastructure.security.SecurityConfig;
-import com.joblens.infrastructure.security.SecurityErrorHandler;
+import com.joblens.support.ApiErrorAssertions;
+import com.joblens.support.ImportWebSecurity;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
+import static com.joblens.support.ApiErrorAssertions.expectError;
+import static com.joblens.support.ApiErrorAssertions.expectUnauthorized;
+import static com.joblens.support.TestAuth.ACCESS_TOKEN;
+import static com.joblens.support.TestAuth.AUTHENTICATED_USER;
+import static com.joblens.support.TestAuth.authenticated;
 import static org.hamcrest.Matchers.hasItem;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -38,12 +38,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(ConfigurationController.class)
-@Import({SecurityConfig.class, SecurityErrorHandler.class, ErrorResponseFactory.class, ClockConfig.class})
+@ImportWebSecurity
 class ConfigurationControllerTest {
 
-    private static final String ACCESS_TOKEN = "valid-access-token";
-    private static final AuthenticatedUser AUTHENTICATED_USER =
-            new AuthenticatedUser(42L, UUID.fromString("3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b"));
     private static final UUID SEARCH_PROCESS_ID = UUID.fromString("9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d");
     private static final UUID CONFIGURATION_ID = UUID.fromString("7e6d5c4b-3a2f-4e1d-9c8b-7a6f5e4d3c2b");
     private static final String CONFIGURATIONS_PATH = "/search-processes/" + SEARCH_PROCESS_ID + "/configurations";
@@ -146,12 +143,20 @@ class ConfigurationControllerTest {
         verifyNoInteractions(configurationService);
     }
 
-    @Test
-    void create_nameLongerThan255_returns400WithNameFieldError() throws Exception {
-        expectValidationError(postJson("""
-                {"name": "%s", "jobPosition": "Backend developer"}
-                """.formatted("a".repeat(256))))
-                .andExpect(jsonPath("$.details[*].field", hasItem("name")));
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            name             | 256  | {"name": "%s", "jobPosition": "Backend developer"}
+            jobPosition      | 256  | {"name": "Java Madrid", "jobPosition": "%s"}
+            description      | 2001 | {"name": "Java Madrid", "jobPosition": "Backend developer", "description": "%s"}
+            excludedKeywords | 2001 | {"name": "Java Madrid", "jobPosition": "Backend developer", "excludedKeywords": "%s"}
+            technologies     | 2001 | {"name": "Java Madrid", "jobPosition": "Backend developer", "technologies": "%s"}
+            experience       | 101  | {"name": "Java Madrid", "jobPosition": "Backend developer", "experience": "%s"}
+            location         | 256  | {"name": "Java Madrid", "jobPosition": "Backend developer", "location": "%s"}
+            """)
+    void create_fieldLongerThanMaximum_returns400WithFieldError(String field, int length, String bodyTemplate)
+            throws Exception {
+        expectValidationError(postJson(bodyTemplate.formatted("a".repeat(length))))
+                .andExpect(jsonPath("$.details[*].field", hasItem(field)));
 
         verifyNoInteractions(configurationService);
     }
@@ -170,16 +175,6 @@ class ConfigurationControllerTest {
                 null, null, null, null, null);
     }
 
-    @Test
-    void create_jobPositionLongerThan255_returns400WithJobPositionFieldError() throws Exception {
-        expectValidationError(postJson("""
-                {"name": "Java Madrid", "jobPosition": "%s"}
-                """.formatted("a".repeat(256))))
-                .andExpect(jsonPath("$.details[*].field", hasItem("jobPosition")));
-
-        verifyNoInteractions(configurationService);
-    }
-
     @ParameterizedTest
     @ValueSource(ints = {1, 255})
     void create_jobPositionAtLengthBoundary_returns201(int length) throws Exception {
@@ -192,16 +187,6 @@ class ConfigurationControllerTest {
 
         verify(configurationService).create(AUTHENTICATED_USER, SEARCH_PROCESS_ID, NAME, null, jobPosition,
                 null, null, null, null, null);
-    }
-
-    @Test
-    void create_descriptionLongerThan2000_returns400WithDescriptionFieldError() throws Exception {
-        expectValidationError(postJson("""
-                {"name": "Java Madrid", "jobPosition": "Backend developer", "description": "%s"}
-                """.formatted("a".repeat(2001))))
-                .andExpect(jsonPath("$.details[*].field", hasItem("description")));
-
-        verifyNoInteractions(configurationService);
     }
 
     @Test
@@ -218,16 +203,6 @@ class ConfigurationControllerTest {
     }
 
     @Test
-    void create_excludedKeywordsLongerThan2000_returns400WithExcludedKeywordsFieldError() throws Exception {
-        expectValidationError(postJson("""
-                {"name": "Java Madrid", "jobPosition": "Backend developer", "excludedKeywords": "%s"}
-                """.formatted("a".repeat(2001))))
-                .andExpect(jsonPath("$.details[*].field", hasItem("excludedKeywords")));
-
-        verifyNoInteractions(configurationService);
-    }
-
-    @Test
     void create_excludedKeywordsAtLengthBoundary_returns201() throws Exception {
         String excludedKeywords = "a".repeat(2000);
 
@@ -238,16 +213,6 @@ class ConfigurationControllerTest {
 
         verify(configurationService).create(AUTHENTICATED_USER, SEARCH_PROCESS_ID, NAME, null, JOB_POSITION,
                 excludedKeywords, null, null, null, null);
-    }
-
-    @Test
-    void create_technologiesLongerThan2000_returns400WithTechnologiesFieldError() throws Exception {
-        expectValidationError(postJson("""
-                {"name": "Java Madrid", "jobPosition": "Backend developer", "technologies": "%s"}
-                """.formatted("a".repeat(2001))))
-                .andExpect(jsonPath("$.details[*].field", hasItem("technologies")));
-
-        verifyNoInteractions(configurationService);
     }
 
     @Test
@@ -264,16 +229,6 @@ class ConfigurationControllerTest {
     }
 
     @Test
-    void create_experienceLongerThan100_returns400WithExperienceFieldError() throws Exception {
-        expectValidationError(postJson("""
-                {"name": "Java Madrid", "jobPosition": "Backend developer", "experience": "%s"}
-                """.formatted("a".repeat(101))))
-                .andExpect(jsonPath("$.details[*].field", hasItem("experience")));
-
-        verifyNoInteractions(configurationService);
-    }
-
-    @Test
     void create_experienceAtLengthBoundary_returns201() throws Exception {
         String experience = "a".repeat(100);
 
@@ -284,16 +239,6 @@ class ConfigurationControllerTest {
 
         verify(configurationService).create(AUTHENTICATED_USER, SEARCH_PROCESS_ID, NAME, null, JOB_POSITION,
                 null, null, experience, null, null);
-    }
-
-    @Test
-    void create_locationLongerThan255_returns400WithLocationFieldError() throws Exception {
-        expectValidationError(postJson("""
-                {"name": "Java Madrid", "jobPosition": "Backend developer", "location": "%s"}
-                """.formatted("a".repeat(256))))
-                .andExpect(jsonPath("$.details[*].field", hasItem("location")));
-
-        verifyNoInteractions(configurationService);
     }
 
     @Test
@@ -348,31 +293,12 @@ class ConfigurationControllerTest {
         verifyNoInteractions(configurationService);
     }
 
-    private <B extends AbstractMockHttpServletRequestBuilder<B>> B authenticated(B request) {
-        return request.header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN);
-    }
-
     private ResultActions postJson(String body) throws Exception {
         return mockMvc.perform(authenticated(post(CONFIGURATIONS_PATH))
                 .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
-    private void expectUnauthorized(ResultActions result, String path) throws Exception {
-        expectError(result, 401, "ACCESS_TOKEN_INVALID", "The access token is invalid or has expired", path);
-    }
-
     private ResultActions expectValidationError(ResultActions result) throws Exception {
-        return expectError(result, 400, "VALIDATION_ERROR", "Validation failed for the request",
-                CONFIGURATIONS_PATH);
-    }
-
-    private ResultActions expectError(ResultActions result, int status, String code, String message,
-                                      String path) throws Exception {
-        return result
-                .andExpect(status().is(status))
-                .andExpect(jsonPath("$.code").value(code))
-                .andExpect(jsonPath("$.message").value(message))
-                .andExpect(jsonPath("$.path").value(path))
-                .andExpect(jsonPath("$.timestamp").exists());
+        return ApiErrorAssertions.expectValidationError(result, CONFIGURATIONS_PATH);
     }
 }

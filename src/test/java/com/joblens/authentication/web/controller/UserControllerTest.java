@@ -1,34 +1,34 @@
 package com.joblens.authentication.web.controller;
 
 import com.joblens.authentication.api.AccessTokenAuthenticator;
-import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.authentication.domain.exception.InvalidCurrentPasswordException;
 import com.joblens.authentication.domain.exception.NewPasswordSameAsCurrentException;
 import com.joblens.authentication.domain.exception.UserNotFoundException;
 import com.joblens.authentication.domain.service.UserService;
 import com.joblens.authentication.web.dto.response.UserResponse;
-import com.joblens.infrastructure.config.ClockConfig;
-import com.joblens.infrastructure.exception.ErrorResponseFactory;
-import com.joblens.infrastructure.security.SecurityConfig;
-import com.joblens.infrastructure.security.SecurityErrorHandler;
+import com.joblens.support.ImportWebSecurity;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
+import static com.joblens.support.ApiErrorAssertions.expectError;
+import static com.joblens.support.ApiErrorAssertions.expectUnauthorized;
+import static com.joblens.support.ApiErrorAssertions.expectValidationError;
+import static com.joblens.support.TestAuth.ACCESS_TOKEN;
+import static com.joblens.support.TestAuth.AUTHENTICATED_USER;
+import static com.joblens.support.TestAuth.authenticated;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasItems;
 import static org.mockito.Mockito.doThrow;
@@ -43,12 +43,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(UserController.class)
-@Import({SecurityConfig.class, SecurityErrorHandler.class, ErrorResponseFactory.class, ClockConfig.class})
+@ImportWebSecurity
 class UserControllerTest {
 
-    private static final String ACCESS_TOKEN = "valid-access-token";
-    private static final UUID PUBLIC_ID = UUID.fromString("3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b");
-    private static final AuthenticatedUser AUTHENTICATED_USER = new AuthenticatedUser(42L, PUBLIC_ID);
+    private static final UUID PUBLIC_ID = AUTHENTICATED_USER.publicId();
     private static final String EMAIL = "user@example.com";
     private static final String PASSWORD = "secret-password";
     private static final String NEW_PASSWORD = "new-secret-password";
@@ -333,33 +331,11 @@ class UserControllerTest {
         verifyNoInteractions(userService);
     }
 
-    private MockHttpServletRequestBuilder authenticated(MockHttpServletRequestBuilder request) {
-        return request.header(HttpHeaders.AUTHORIZATION, "Bearer " + ACCESS_TOKEN);
-    }
-
     private ResultActions putJson(String path, String body) throws Exception {
         return mockMvc.perform(authenticated(put(path)).contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     private ResultActions deleteJson(String path, String body) throws Exception {
         return mockMvc.perform(authenticated(delete(path)).contentType(MediaType.APPLICATION_JSON).content(body));
-    }
-
-    private void expectUnauthorized(ResultActions result, String path) throws Exception {
-        expectError(result, 401, "ACCESS_TOKEN_INVALID", "The access token is invalid or has expired", path);
-    }
-
-    private ResultActions expectValidationError(ResultActions result, String path) throws Exception {
-        return expectError(result, 400, "VALIDATION_ERROR", "Validation failed for the request", path);
-    }
-
-    private ResultActions expectError(ResultActions result, int status, String code, String message,
-                                      String path) throws Exception {
-        return result
-                .andExpect(status().is(status))
-                .andExpect(jsonPath("$.code").value(code))
-                .andExpect(jsonPath("$.message").value(message))
-                .andExpect(jsonPath("$.path").value(path))
-                .andExpect(jsonPath("$.timestamp").exists());
     }
 }
