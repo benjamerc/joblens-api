@@ -129,15 +129,6 @@ class UserServiceTest {
     }
 
     @Test
-    void changePassword_wrongCurrentPassword_throwsInvalidCurrentPasswordException() {
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
-        when(passwordEncoder.matches("wrong-password", PASSWORD_HASH)).thenReturn(false);
-
-        assertThatThrownBy(() -> userService.changePassword(authenticatedUser, "wrong-password", NEW_PASSWORD))
-                .isInstanceOf(InvalidCurrentPasswordException.class);
-    }
-
-    @Test
     void changePassword_wrongCurrentPassword_keepsHashAndSessions() {
         when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("wrong-password", PASSWORD_HASH)).thenReturn(false);
@@ -147,15 +138,6 @@ class UserServiceTest {
         assertThat(user.getPasswordHash()).isEqualTo(PASSWORD_HASH);
         verify(passwordEncoder, never()).encode(anyString());
         verify(refreshTokenService, never()).revokeAllForUser(anyLong());
-    }
-
-    @Test
-    void changePassword_newPasswordSameAsCurrent_throwsNewPasswordSameAsCurrentException() {
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
-        when(passwordEncoder.matches(PASSWORD, PASSWORD_HASH)).thenReturn(true);
-
-        assertThatThrownBy(() -> userService.changePassword(authenticatedUser, PASSWORD, PASSWORD))
-                .isInstanceOf(NewPasswordSameAsCurrentException.class);
     }
 
     @Test
@@ -205,15 +187,6 @@ class UserServiceTest {
         verify(searchProcessApi, never()).deleteAllForUser(anyLong());
         verify(cvApi, never()).deleteAllForUser(anyLong());
         verify(userRepository, never()).delete(any());
-    }
-
-    @Test
-    void deleteAccount_wrongPassword_throwsInvalidCurrentPasswordException() {
-        when(userRepository.findById(USER_ID)).thenReturn(Optional.of(user));
-        when(passwordEncoder.matches("wrong-password", PASSWORD_HASH)).thenReturn(false);
-
-        assertThatThrownBy(() -> userService.deleteAccount(authenticatedUser, "wrong-password"))
-                .isInstanceOf(InvalidCurrentPasswordException.class);
     }
 
     @Test

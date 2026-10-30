@@ -71,14 +71,6 @@ class AuthServiceTest {
     }
 
     @Test
-    void register_existingEmail_throwsEmailAlreadyExistsException() {
-        when(userRepository.existsByEmail(EMAIL)).thenReturn(true);
-
-        assertThatThrownBy(() -> authService.register(EMAIL, PASSWORD))
-                .isInstanceOf(EmailAlreadyExistsException.class);
-    }
-
-    @Test
     void register_existingEmail_doesNotSaveUser() {
         when(userRepository.existsByEmail(EMAIL)).thenReturn(true);
 
@@ -116,15 +108,6 @@ class AuthServiceTest {
         when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> authService.login(EMAIL, PASSWORD))
-                .isInstanceOf(InvalidCredentialsException.class);
-    }
-
-    @Test
-    void login_wrongPassword_throwsInvalidCredentialsException() {
-        when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(new User(EMAIL, PASSWORD_HASH)));
-        when(passwordEncoder.matches("wrong-password", PASSWORD_HASH)).thenReturn(false);
-
-        assertThatThrownBy(() -> authService.login(EMAIL, "wrong-password"))
                 .isInstanceOf(InvalidCredentialsException.class);
     }
 

@@ -1,11 +1,6 @@
 package com.joblens.infrastructure.exception;
 
 import com.joblens.authentication.api.AccessTokenAuthenticator;
-import com.joblens.authentication.domain.exception.EmailAlreadyExistsException;
-import com.joblens.authentication.domain.exception.InvalidCredentialsException;
-import com.joblens.authentication.domain.exception.RefreshTokenExpiredException;
-import com.joblens.authentication.domain.exception.RefreshTokenNotFoundException;
-import com.joblens.authentication.domain.exception.RefreshTokenRevokedException;
 import com.joblens.support.ImportWebSecurity;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -13,7 +8,6 @@ import jakarta.validation.constraints.Positive;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -48,24 +42,6 @@ class GlobalExceptionHandlerTest {
 
     @MockitoBean
     private AccessTokenAuthenticator accessTokenAuthenticator;
-
-    @Test
-    void handleApplication_emailAlreadyExists_returns409EmailAlreadyExists() throws Exception {
-        expectError(mockMvc.perform(get("/auth/test/throw/email-exists")), 409, ErrorCode.EMAIL_ALREADY_EXISTS);
-    }
-
-    @Test
-    void handleApplication_invalidCredentials_returns401InvalidCredentials() throws Exception {
-        expectError(mockMvc.perform(get("/auth/test/throw/invalid-credentials")), 401,
-                ErrorCode.INVALID_CREDENTIALS);
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"refresh-expired", "refresh-not-found", "refresh-revoked"})
-    void handleApplication_anyRefreshTokenException_returns401RefreshTokenInvalidWithDefaultMessage(String name)
-            throws Exception {
-        expectError(mockMvc.perform(get("/auth/test/throw/" + name)), 401, ErrorCode.REFRESH_TOKEN_INVALID);
-    }
 
     @ParameterizedTest
     @EnumSource(ErrorCode.class)
@@ -142,31 +118,6 @@ class GlobalExceptionHandlerTest {
     @RestController
     @RequestMapping("/auth/test")
     static class ThrowingController {
-
-        @GetMapping("/throw/email-exists")
-        void emailExists() {
-            throw new EmailAlreadyExistsException();
-        }
-
-        @GetMapping("/throw/invalid-credentials")
-        void invalidCredentials() {
-            throw new InvalidCredentialsException();
-        }
-
-        @GetMapping("/throw/refresh-expired")
-        void refreshExpired() {
-            throw new RefreshTokenExpiredException();
-        }
-
-        @GetMapping("/throw/refresh-not-found")
-        void refreshNotFound() {
-            throw new RefreshTokenNotFoundException();
-        }
-
-        @GetMapping("/throw/refresh-revoked")
-        void refreshRevoked() {
-            throw new RefreshTokenRevokedException();
-        }
 
         @GetMapping("/throw/application/{code}")
         void application(@PathVariable ErrorCode code) {

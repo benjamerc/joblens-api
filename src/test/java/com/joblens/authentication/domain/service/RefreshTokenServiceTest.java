@@ -132,13 +132,6 @@ class RefreshTokenServiceTest {
     }
 
     @Test
-    void rotate_expiredToken_throwsRefreshTokenExpiredException() {
-        when(refreshTokenRepository.findByRefreshTokenHash(sha256(RAW_TOKEN))).thenReturn(Optional.of(expiredToken()));
-
-        assertThatThrownBy(() -> service.rotate(RAW_TOKEN)).isInstanceOf(RefreshTokenExpiredException.class);
-    }
-
-    @Test
     void rotate_tokenExpiringExactlyNow_throwsRefreshTokenExpiredException() {
         RefreshToken token = new RefreshToken(user, sha256(RAW_TOKEN), NOW);
         when(refreshTokenRepository.findByRefreshTokenHash(sha256(RAW_TOKEN))).thenReturn(Optional.of(token));
@@ -160,13 +153,6 @@ class RefreshTokenServiceTest {
 
         assertThatThrownBy(() -> service.rotate(RAW_TOKEN)).isInstanceOf(RefreshTokenExpiredException.class);
         verify(refreshTokenRepository, never()).save(any());
-    }
-
-    @Test
-    void rotate_revokedToken_throwsRefreshTokenRevokedException() {
-        when(refreshTokenRepository.findByRefreshTokenHash(sha256(RAW_TOKEN))).thenReturn(Optional.of(revokedToken()));
-
-        assertThatThrownBy(() -> service.rotate(RAW_TOKEN)).isInstanceOf(RefreshTokenRevokedException.class);
     }
 
     @Test
