@@ -17,6 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
+import static com.joblens.support.ApiErrorAssertions.expectUnauthorized;
 import static com.joblens.support.AuthFlowRequests.bearer;
 import static com.joblens.support.AuthFlowRequests.deleteAccount;
 import static com.joblens.support.AuthFlowRequests.registerAndLogin;
@@ -65,6 +66,29 @@ class UserFlowIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.publicId").value(user.getPublicId().toString()))
                 .andExpect(jsonPath("$.email").value(EMAIL));
+    }
+
+    @Test
+    void getAccount_tamperedAccessToken_returns401AccessTokenInvalid() throws Exception {
+        String bearer = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
+        int signatureStart = bearer.lastIndexOf('.') + 1;
+        char replacement = bearer.charAt(signatureStart) == 'A' ? 'B' : 'A';
+        String tampered = bearer.substring(0, signatureStart) + replacement + bearer.substring(signatureStart + 1);
+
+        expectUnauthorized(mockMvc.perform(get("/users/me").header(HttpHeaders.AUTHORIZATION, tampered)), "/users/me");
+    }
+
+    @Test
+    void getAccount_accessTokenAfterAccountDeletion_returns401AccessTokenInvalid() throws Exception {
+        String bearer = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
+        deleteAccount(mockMvc, bearer, PASSWORD).andExpect(status().isNoContent());
+
+        expectUnauthorized(mockMvc.perform(get("/users/me").header(HttpHeaders.AUTHORIZATION, bearer)), "/users/me");
+    }
+
+    @Test
+    void unknownPath_missingToken_returns401AccessTokenInvalid() throws Exception {
+        expectUnauthorized(mockMvc.perform(get("/no-such-path")), "/no-such-path");
     }
 
     @Test

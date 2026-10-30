@@ -203,6 +203,13 @@ class CvControllerTest {
                 .andExpect(content().json("[]"));
     }
 
+    @Test
+    void list_missingToken_returns401AccessTokenInvalid() throws Exception {
+        expectUnauthorized(mockMvc.perform(get("/cvs")), "/cvs");
+
+        verifyNoInteractions(cvService);
+    }
+
     // getFile
 
     @Test

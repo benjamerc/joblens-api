@@ -119,6 +119,17 @@ class JwtServiceTest {
     }
 
     @Test
+    void extractUserPublicId_algNone_returnsEmpty() {
+        String token = Jwts.builder()
+                .issuer(ISSUER)
+                .subject(UUID.randomUUID().toString())
+                .expiration(Date.from(NOW.plus(TTL)))
+                .compact();
+
+        assertThat(jwtService.extractUserPublicId(token)).isEmpty();
+    }
+
+    @Test
     void extractUserPublicId_garbageString_returnsEmpty() {
         assertThat(jwtService.extractUserPublicId("this-is-not-a-jwt")).isEmpty();
     }

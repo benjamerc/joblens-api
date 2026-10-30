@@ -107,6 +107,16 @@ class SearchProcessControllerTest {
     }
 
     @Test
+    void create_missingName_returns400WithNameFieldError() throws Exception {
+        expectValidationError(postJson("""
+                {"description": "Java backend roles in Madrid"}
+                """))
+                .andExpect(jsonPath("$.details[*].field", hasItem("name")));
+
+        verifyNoInteractions(searchProcessService);
+    }
+
+    @Test
     void create_nameLongerThan255_returns400WithNameFieldError() throws Exception {
         expectValidationError(postJson("""
                 {"name": "%s"}
@@ -264,6 +274,16 @@ class SearchProcessControllerTest {
                 {"name": "%s"}
                 """.formatted("a".repeat(256))), "/search-processes/" + SEARCH_PROCESS_ID)
                 .andExpect(jsonPath("$.details[*].field", hasItem("name")));
+
+        verifyNoInteractions(searchProcessService);
+    }
+
+    @Test
+    void update_descriptionLongerThan2000_returns400WithDescriptionFieldError() throws Exception {
+        ApiErrorAssertions.expectValidationError(putJson(SEARCH_PROCESS_ID, """
+                {"name": "Backend jobs", "description": "%s"}
+                """.formatted("a".repeat(2001))), "/search-processes/" + SEARCH_PROCESS_ID)
+                .andExpect(jsonPath("$.details[*].field", hasItem("description")));
 
         verifyNoInteractions(searchProcessService);
     }

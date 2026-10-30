@@ -10,6 +10,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -18,10 +20,14 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
 
+import static com.joblens.support.ApiErrorAssertions.expectError;
 import static com.joblens.support.AuthFlowRequests.bearer;
 import static com.joblens.support.AuthFlowRequests.deleteAccount;
 import static com.joblens.support.AuthFlowRequests.registerAndLogin;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -112,11 +118,94 @@ class SearchProcessFlowIntegrationTest {
     }
 
     @Test
+    void delete_processWithCurrentConfiguration_removesProcessAndItsConfigurations() {
+        AuthenticatedUser owner = insertUser("owner@example.com");
+        UUID publicId = searchProcessService.create(owner, NAME, DESCRIPTION).publicId();
+        UUID otherProcess = searchProcessService.create(owner, "Frontend jobs", null).publicId();
+        insertConfiguration(publicId);
+        linkCurrentConfiguration(publicId, insertConfiguration(publicId));
+        UUID otherProcessConfiguration = insertConfiguration(otherProcess);
+
+        searchProcessService.delete(owner, publicId);
+
+        assertThat(processExists(publicId)).isFalse();
+        assertThat(processExists(otherProcess)).isTrue();
+        assertThat(jdbcTemplate.queryForList("select public_id from configuration", UUID.class))
+                .containsExactly(otherProcessConfiguration);
+    }
+
+    @Test
+    void get_otherUsersProcess_returns404SearchProcessNotFound() throws Exception {
+        UUID publicId = searchProcessService.create(insertUser("owner@example.com"), NAME, DESCRIPTION).publicId();
+        String otherToken = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
+        String path = "/search-processes/" + publicId;
+
+        expectError(mockMvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, otherToken)), 404,
+                "SEARCH_PROCESS_NOT_FOUND", "Search process not found", path);
+    }
+
+    @Test
+    void update_otherUsersProcess_returns404AndKeepsStoredName() throws Exception {
+        UUID publicId = searchProcessService.create(insertUser("owner@example.com"), NAME, DESCRIPTION).publicId();
+        String otherToken = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
+        String path = "/search-processes/" + publicId;
+
+        expectError(mockMvc.perform(put(path)
+                        .header(HttpHeaders.AUTHORIZATION, otherToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name": "Frontend jobs"}
+                                """)), 404,
+                "SEARCH_PROCESS_NOT_FOUND", "Search process not found", path);
+
+        assertThat(storedName(publicId)).isEqualTo(NAME);
+    }
+
+    @Test
+    void delete_otherUsersProcess_returns404AndKeepsRow() throws Exception {
+        UUID publicId = searchProcessService.create(insertUser("owner@example.com"), NAME, DESCRIPTION).publicId();
+        String otherToken = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
+        String path = "/search-processes/" + publicId;
+
+        expectError(mockMvc.perform(delete(path).header(HttpHeaders.AUTHORIZATION, otherToken)), 404,
+                "SEARCH_PROCESS_NOT_FOUND", "Search process not found", path);
+
+        assertThat(processExists(publicId)).isTrue();
+    }
+
+    @Test
+    void assignCv_otherUsersCv_returns404CvNotFoundAndKeepsProcessWithoutCv() throws Exception {
+        String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
+        UUID publicId = searchProcessService.create(userByEmail(EMAIL), NAME, DESCRIPTION).publicId();
+        UUID otherUsersCv = jdbcTemplate.queryForObject("select public_id from cv where id = ?", UUID.class,
+                insertCv(insertUser("other@example.com").id()));
+        String path = "/search-processes/" + publicId + "/cv/" + otherUsersCv;
+
+        expectError(mockMvc.perform(put(path).header(HttpHeaders.AUTHORIZATION, token)), 404,
+                "CV_NOT_FOUND", "CV not found", path);
+
+        assertThat(storedCvId(publicId)).isNull();
+    }
+
+    @Test
+    void assignConfiguration_otherProcessConfiguration_returns404AndKeepsProcessWithoutConfiguration()
+            throws Exception {
+        String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
+        AuthenticatedUser owner = userByEmail(EMAIL);
+        UUID publicId = searchProcessService.create(owner, NAME, DESCRIPTION).publicId();
+        UUID otherProcess = searchProcessService.create(owner, "Frontend jobs", null).publicId();
+        String path = "/search-processes/" + publicId + "/configuration/" + insertConfiguration(otherProcess);
+
+        expectError(mockMvc.perform(put(path).header(HttpHeaders.AUTHORIZATION, token)), 404,
+                "CONFIGURATION_NOT_FOUND", "Configuration not found", path);
+
+        assertThat(storedCurrentConfigurationId(publicId)).isNull();
+    }
+
+    @Test
     void deleteAccount_userWithSearchProcessesAndCv_deletesUserProcessesAndCv() throws Exception {
         String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
-        AuthenticatedUser owner = jdbcTemplate.queryForObject(
-                "select id, public_id from user_account where email = ?",
-                (rs, rowNum) -> new AuthenticatedUser(rs.getLong("id"), rs.getObject("public_id", UUID.class)), EMAIL);
+        AuthenticatedUser owner = userByEmail(EMAIL);
         UUID withCv = searchProcessService.create(owner, NAME, DESCRIPTION).publicId();
         searchProcessService.create(owner, "Frontend jobs", null);
         linkCv(withCv, insertCv(owner.id()));
@@ -126,6 +215,47 @@ class SearchProcessFlowIntegrationTest {
         assertThat(countRows("user_account")).isZero();
         assertThat(countRows("search_process")).isZero();
         assertThat(countRows("cv")).isZero();
+    }
+
+    @Test
+    void deleteAccount_userWithCurrentConfigurationAndCv_deletesAllRows() throws Exception {
+        String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
+        AuthenticatedUser owner = userByEmail(EMAIL);
+        UUID publicId = searchProcessService.create(owner, NAME, DESCRIPTION).publicId();
+        linkCv(publicId, insertCv(owner.id()));
+        insertConfiguration(publicId);
+        linkCurrentConfiguration(publicId, insertConfiguration(publicId));
+
+        deleteAccount(mockMvc, token, PASSWORD).andExpect(status().isNoContent());
+
+        assertThat(countRows("user_account")).isZero();
+        assertThat(countRows("search_process")).isZero();
+        assertThat(countRows("configuration")).isZero();
+        assertThat(countRows("cv")).isZero();
+    }
+
+    private AuthenticatedUser userByEmail(String email) {
+        return jdbcTemplate.queryForObject(
+                "select id, public_id from user_account where email = ?",
+                (rs, rowNum) -> new AuthenticatedUser(rs.getLong("id"), rs.getObject("public_id", UUID.class)), email);
+    }
+
+    // Inserted with SQL so this module's tests don't depend on the configuration module's internals.
+    private UUID insertConfiguration(UUID searchProcessPublicId) {
+        UUID publicId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                insert into configuration (public_id, name, job_position, search_process_id, created_at)
+                values (?, 'Java roles', 'Backend developer',
+                        (select id from search_process where public_id = ?), now())""",
+                publicId, searchProcessPublicId);
+        return publicId;
+    }
+
+    private void linkCurrentConfiguration(UUID searchProcessPublicId, UUID configurationPublicId) {
+        jdbcTemplate.update("""
+                update search_process
+                set current_configuration_id = (select id from configuration where public_id = ?)
+                where public_id = ?""", configurationPublicId, searchProcessPublicId);
     }
 
     // Inserted with SQL so this module's tests don't depend on the cv module's internals.
@@ -167,6 +297,16 @@ class SearchProcessFlowIntegrationTest {
     private String storedStatus(UUID publicId) {
         return jdbcTemplate.queryForObject(
                 "select status from search_process where public_id = ?", String.class, publicId);
+    }
+
+    private Long storedCvId(UUID publicId) {
+        return jdbcTemplate.queryForObject(
+                "select cv_id from search_process where public_id = ?", Long.class, publicId);
+    }
+
+    private Long storedCurrentConfigurationId(UUID publicId) {
+        return jdbcTemplate.queryForObject(
+                "select current_configuration_id from search_process where public_id = ?", Long.class, publicId);
     }
 
     private boolean processExists(UUID publicId) {
