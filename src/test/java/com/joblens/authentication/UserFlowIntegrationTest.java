@@ -17,8 +17,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
+import static com.joblens.support.AuthFlowRequests.bearer;
+import static com.joblens.support.AuthFlowRequests.deleteAccount;
+import static com.joblens.support.AuthFlowRequests.registerAndLogin;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -56,7 +58,7 @@ class UserFlowIntegrationTest {
 
     @Test
     void getAccount_validAccessToken_returnsUser() throws Exception {
-        MvcResult loginResult = registerAndLogin();
+        MvcResult loginResult = registerAndLogin(mockMvc, EMAIL, PASSWORD);
         User user = userRepository.findByEmail(EMAIL).orElseThrow();
 
         mockMvc.perform(get("/users/me").header(HttpHeaders.AUTHORIZATION, bearer(loginResult)))
@@ -67,7 +69,7 @@ class UserFlowIntegrationTest {
 
     @Test
     void changePassword_validRequest_revokesSessionsAndUpdatesCredentials() throws Exception {
-        MvcResult loginResult = registerAndLogin();
+        MvcResult loginResult = registerAndLogin(mockMvc, EMAIL, PASSWORD);
         String refreshToken = refreshTokenFrom(loginResult);
 
         mockMvc.perform(put("/users/me/password")
@@ -86,27 +88,16 @@ class UserFlowIntegrationTest {
 
     @Test
     void deleteAccount_userWithRefreshTokens_deletesUserAndTokens() throws Exception {
-        MvcResult loginResult = registerAndLogin();
+        MvcResult loginResult = registerAndLogin(mockMvc, EMAIL, PASSWORD);
         refresh(refreshTokenFrom(loginResult)).andExpect(status().isOk());
         login(PASSWORD).andExpect(status().isOk());
         assertThat(refreshTokenRepository.findAll()).hasSize(3);
 
-        mockMvc.perform(delete("/users/me")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(loginResult))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"password": "%s"}
-                                """.formatted(PASSWORD)))
-                .andExpect(status().isNoContent());
+        deleteAccount(mockMvc, bearer(loginResult), PASSWORD).andExpect(status().isNoContent());
 
         assertThat(userRepository.findAll()).isEmpty();
         assertThat(refreshTokenRepository.findAll()).isEmpty();
         login(PASSWORD).andExpect(status().isUnauthorized());
-    }
-
-    private MvcResult registerAndLogin() throws Exception {
-        postJson("/auth/register", credentialsBody(PASSWORD)).andExpect(status().isCreated());
-        return login(PASSWORD).andExpect(status().isOk()).andReturn();
     }
 
     private ResultActions login(String password) throws Exception {
@@ -129,10 +120,6 @@ class UserFlowIntegrationTest {
         return """
                 {"email": "%s", "password": "%s"}
                 """.formatted(EMAIL, password);
-    }
-
-    private static String bearer(MvcResult loginResult) throws Exception {
-        return "Bearer " + JsonPath.read(loginResult.getResponse().getContentAsString(), "$.accessToken");
     }
 
     private static String refreshTokenFrom(MvcResult loginResult) throws Exception {

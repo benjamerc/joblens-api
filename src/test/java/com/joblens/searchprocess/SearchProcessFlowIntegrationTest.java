@@ -1,6 +1,5 @@
 package com.joblens.searchprocess;
 
-import com.jayway.jsonpath.JsonPath;
 import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.searchprocess.domain.entity.SearchProcessStatus;
 import com.joblens.searchprocess.domain.service.SearchProcessService;
@@ -11,20 +10,18 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.ResultActions;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.UUID;
 
+import static com.joblens.support.AuthFlowRequests.bearer;
+import static com.joblens.support.AuthFlowRequests.deleteAccount;
+import static com.joblens.support.AuthFlowRequests.registerAndLogin;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -38,6 +35,7 @@ class SearchProcessFlowIntegrationTest {
     private static final String DESCRIPTION = "Java backend roles in Madrid";
     private static final String EMAIL = "search-process-flow@example.com";
     private static final String PASSWORD = "secret-password";
+    private static final Instant BACKDATED_UPDATED_AT = Instant.parse("2020-01-01T00:00:00Z");
 
     @Autowired
     private MockMvc mockMvc;
@@ -61,14 +59,14 @@ class SearchProcessFlowIntegrationTest {
     void update_ownProcess_persistsNameAndDescriptionAndReturnsStoredUpdatedAt() {
         AuthenticatedUser owner = insertUser("owner@example.com");
         UUID publicId = searchProcessService.create(owner, NAME, DESCRIPTION).publicId();
-        Instant originalUpdatedAt = storedUpdatedAt(publicId);
+        backdateUpdatedAt(publicId);
 
         SearchProcessResponse response = searchProcessService.update(owner, publicId,
                 "Frontend jobs", "React roles in Barcelona");
 
         assertThat(response.name()).isEqualTo("Frontend jobs");
         assertThat(response.description()).isEqualTo("React roles in Barcelona");
-        assertThat(response.updatedAt()).isAfter(originalUpdatedAt);
+        assertThat(response.updatedAt()).isAfter(BACKDATED_UPDATED_AT);
         assertThat(storedName(publicId)).isEqualTo("Frontend jobs");
         assertThat(storedDescription(publicId)).isEqualTo("React roles in Barcelona");
         assertThat(response.updatedAt()).isEqualTo(storedUpdatedAt(publicId));
@@ -78,12 +76,12 @@ class SearchProcessFlowIntegrationTest {
     void pause_activeProcess_persistsPausedStatusAndReturnsStoredUpdatedAt() {
         AuthenticatedUser owner = insertUser("owner@example.com");
         UUID publicId = searchProcessService.create(owner, NAME, DESCRIPTION).publicId();
-        Instant originalUpdatedAt = storedUpdatedAt(publicId);
+        backdateUpdatedAt(publicId);
 
         SearchProcessResponse response = searchProcessService.pause(owner, publicId);
 
         assertThat(response.status()).isEqualTo(SearchProcessStatus.PAUSED);
-        assertThat(response.updatedAt()).isAfter(originalUpdatedAt);
+        assertThat(response.updatedAt()).isAfter(BACKDATED_UPDATED_AT);
         assertThat(storedStatus(publicId)).isEqualTo("PAUSED");
         assertThat(response.updatedAt()).isEqualTo(storedUpdatedAt(publicId));
     }
@@ -93,14 +91,14 @@ class SearchProcessFlowIntegrationTest {
         AuthenticatedUser owner = insertUser("owner@example.com");
         UUID publicId = searchProcessService.create(owner, NAME, DESCRIPTION).publicId();
         searchProcessService.pause(owner, publicId);
-        Instant pausedUpdatedAt = storedUpdatedAt(publicId);
+        backdateUpdatedAt(publicId);
 
         SearchProcessResponse response = searchProcessService.pause(owner, publicId);
 
         assertThat(response.status()).isEqualTo(SearchProcessStatus.PAUSED);
-        assertThat(response.updatedAt()).isEqualTo(pausedUpdatedAt);
+        assertThat(response.updatedAt()).isEqualTo(BACKDATED_UPDATED_AT);
         assertThat(storedStatus(publicId)).isEqualTo("PAUSED");
-        assertThat(storedUpdatedAt(publicId)).isEqualTo(pausedUpdatedAt);
+        assertThat(storedUpdatedAt(publicId)).isEqualTo(BACKDATED_UPDATED_AT);
     }
 
     @Test
@@ -115,7 +113,7 @@ class SearchProcessFlowIntegrationTest {
 
     @Test
     void deleteAccount_userWithSearchProcessesAndCv_deletesUserProcessesAndCv() throws Exception {
-        String token = bearer(registerAndLogin(EMAIL));
+        String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
         AuthenticatedUser owner = jdbcTemplate.queryForObject(
                 "select id, public_id from user_account where email = ?",
                 (rs, rowNum) -> new AuthenticatedUser(rs.getLong("id"), rs.getObject("public_id", UUID.class)), EMAIL);
@@ -123,28 +121,11 @@ class SearchProcessFlowIntegrationTest {
         searchProcessService.create(owner, "Frontend jobs", null);
         linkCv(withCv, insertCv(owner.id()));
 
-        mockMvc.perform(delete("/users/me")
-                        .header(HttpHeaders.AUTHORIZATION, token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"password": "%s"}
-                                """.formatted(PASSWORD)))
-                .andExpect(status().isNoContent());
+        deleteAccount(mockMvc, token, PASSWORD).andExpect(status().isNoContent());
 
         assertThat(countRows("user_account")).isZero();
         assertThat(countRows("search_process")).isZero();
         assertThat(countRows("cv")).isZero();
-    }
-
-    private MvcResult registerAndLogin(String email) throws Exception {
-        postJson("/auth/register", credentialsBody(email)).andExpect(status().isCreated());
-        return postJson("/auth/login", credentialsBody(email)).andExpect(status().isOk()).andReturn();
-    }
-
-    private ResultActions postJson(String path, String body) throws Exception {
-        return mockMvc.perform(post(path)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(body));
     }
 
     // Inserted with SQL so this module's tests don't depend on the cv module's internals.
@@ -193,19 +174,15 @@ class SearchProcessFlowIntegrationTest {
                 "select exists(select 1 from search_process where public_id = ?)", Boolean.class, publicId);
     }
 
+    // Far in the past, so the assertions don't depend on how far the real clock moved between two calls.
+    private void backdateUpdatedAt(UUID publicId) {
+        jdbcTemplate.update("update search_process set updated_at = ? where public_id = ?",
+                BACKDATED_UPDATED_AT.atOffset(ZoneOffset.UTC), publicId);
+    }
+
     private Instant storedUpdatedAt(UUID publicId) {
         return jdbcTemplate.queryForObject(
                 "select updated_at from search_process where public_id = ?", OffsetDateTime.class, publicId)
                 .toInstant();
-    }
-
-    private static String credentialsBody(String email) {
-        return """
-                {"email": "%s", "password": "%s"}
-                """.formatted(email, PASSWORD);
-    }
-
-    private static String bearer(MvcResult loginResult) throws Exception {
-        return "Bearer " + JsonPath.read(loginResult.getResponse().getContentAsString(), "$.accessToken");
     }
 }

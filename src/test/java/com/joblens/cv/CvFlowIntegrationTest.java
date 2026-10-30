@@ -32,11 +32,12 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Stream;
 
+import static com.joblens.support.AuthFlowRequests.bearer;
+import static com.joblens.support.AuthFlowRequests.deleteAccount;
+import static com.joblens.support.AuthFlowRequests.registerAndLogin;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -83,7 +84,7 @@ class CvFlowIntegrationTest {
 
     @Test
     void uploadListAndDownload_validPdf_storesRowAndFileAndReturnsSameBytes() throws Exception {
-        String token = bearer(registerAndLogin(EMAIL));
+        String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
 
         MvcResult uploadResult = upload(token)
                 .andExpect(status().isCreated())
@@ -110,8 +111,8 @@ class CvFlowIntegrationTest {
 
     @Test
     void getFile_otherUsersCv_returns404() throws Exception {
-        String ownerToken = bearer(registerAndLogin(EMAIL));
-        String otherToken = bearer(registerAndLogin(OTHER_EMAIL));
+        String ownerToken = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
+        String otherToken = bearer(registerAndLogin(mockMvc, OTHER_EMAIL, PASSWORD));
         String publicId = publicIdFrom(upload(ownerToken).andExpect(status().isCreated()).andReturn());
 
         mockMvc.perform(get("/cvs/{publicId}", publicId).header(HttpHeaders.AUTHORIZATION, otherToken))
@@ -124,18 +125,12 @@ class CvFlowIntegrationTest {
 
     @Test
     void deleteAccount_userWithCvs_deletesUserCvsAndFiles() throws Exception {
-        String token = bearer(registerAndLogin(EMAIL));
+        String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
         upload(token).andExpect(status().isCreated());
         upload(token).andExpect(status().isCreated());
         assertThat(storedFiles()).hasSize(2);
 
-        mockMvc.perform(delete("/users/me")
-                        .header(HttpHeaders.AUTHORIZATION, token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"password": "%s"}
-                                """.formatted(PASSWORD)))
-                .andExpect(status().isNoContent());
+        deleteAccount(mockMvc, token, PASSWORD).andExpect(status().isNoContent());
 
         assertThat(countRows("user_account")).isZero();
         assertThat(countRows("cv")).isZero();
@@ -144,7 +139,7 @@ class CvFlowIntegrationTest {
 
     @Test
     void deleteAllForUser_transactionRolledBack_keepsRowsAndFiles() throws Exception {
-        String token = bearer(registerAndLogin(EMAIL));
+        String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
         upload(token).andExpect(status().isCreated());
         upload(token).andExpect(status().isCreated());
         Long userId = jdbcTemplate.queryForObject("select id from user_account where email = ?", Long.class, EMAIL);
@@ -158,21 +153,10 @@ class CvFlowIntegrationTest {
         assertThat(storedFiles()).hasSize(2);
     }
 
-    private MvcResult registerAndLogin(String email) throws Exception {
-        postJson("/auth/register", credentialsBody(email)).andExpect(status().isCreated());
-        return postJson("/auth/login", credentialsBody(email)).andExpect(status().isOk()).andReturn();
-    }
-
     private ResultActions upload(String token) throws Exception {
         return mockMvc.perform(multipart("/cvs")
                 .file(new MockMultipartFile("file", FILE_NAME, MediaType.APPLICATION_PDF_VALUE, PDF))
                 .header(HttpHeaders.AUTHORIZATION, token));
-    }
-
-    private ResultActions postJson(String path, String body) throws Exception {
-        return mockMvc.perform(post(path)
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(body));
     }
 
     private long countRows(String table) {
@@ -183,16 +167,6 @@ class CvFlowIntegrationTest {
         try (Stream<Path> files = Files.list(storageProperties.basePath())) {
             return files.toList();
         }
-    }
-
-    private static String credentialsBody(String email) {
-        return """
-                {"email": "%s", "password": "%s"}
-                """.formatted(email, PASSWORD);
-    }
-
-    private static String bearer(MvcResult loginResult) throws Exception {
-        return "Bearer " + JsonPath.read(loginResult.getResponse().getContentAsString(), "$.accessToken");
     }
 
     private static String publicIdFrom(MvcResult uploadResult) throws Exception {
