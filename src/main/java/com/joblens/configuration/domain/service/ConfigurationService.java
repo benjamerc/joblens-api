@@ -10,6 +10,7 @@ import com.joblens.searchprocess.api.SearchProcessApi;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -37,6 +38,15 @@ public class ConfigurationService {
                 normalizeOptional(location),
                 workMode));
         return toResponse(savedConfiguration);
+    }
+
+    public List<ConfigurationResponse> list(AuthenticatedUser authenticatedUser, UUID searchProcessPublicId) {
+        Long searchProcessId = searchProcessApi
+                .findOwnedSearchProcessIdByUser(searchProcessPublicId, authenticatedUser.id())
+                .orElseThrow(SearchProcessForConfigurationNotFoundException::new);
+        return configurationRepository.findBySearchProcessIdOrderByCreatedAtDesc(searchProcessId).stream()
+                .map(this::toResponse)
+                .toList();
     }
 
     private String normalizeOptional(String value) {

@@ -9,12 +9,14 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -32,5 +34,12 @@ public class ConfigurationController {
                 .body(configurationService.create(authenticatedUser, searchProcessPublicId, request.name(),
                         request.description(), request.jobPosition(), request.excludedKeywords(),
                         request.technologies(), request.experience(), request.location(), request.workMode()));
+    }
+
+    @GetMapping
+    public ResponseEntity<List<ConfigurationResponse>> list(
+            @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+            @PathVariable UUID searchProcessPublicId) {
+        return ResponseEntity.ok(configurationService.list(authenticatedUser, searchProcessPublicId));
     }
 }
