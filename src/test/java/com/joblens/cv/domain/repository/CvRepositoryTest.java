@@ -12,6 +12,7 @@ import java.time.temporal.ChronoUnit;
 
 import static com.joblens.support.SqlFixtures.countWhere;
 import static com.joblens.support.SqlFixtures.persistUser;
+import static com.joblens.support.SqlFixtures.setCreatedAt;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -80,10 +81,10 @@ class CvRepositoryTest {
         Cv oldest = persistCv(owner, "oldest.pdf");
         Cv othersNewest = persistCv(other, "other.pdf");
         // Fixed timestamps, inserted out of order, so the result depends only on ORDER BY.
-        setCreatedAt(middle, Instant.parse("2026-01-02T00:00:00Z"));
-        setCreatedAt(newest, Instant.parse("2026-01-03T00:00:00Z"));
-        setCreatedAt(oldest, Instant.parse("2026-01-01T00:00:00Z"));
-        setCreatedAt(othersNewest, Instant.parse("2026-01-04T00:00:00Z"));
+        setCreatedAt(entityManager, "cv", middle.getId(), Instant.parse("2026-01-02T00:00:00Z"));
+        setCreatedAt(entityManager, "cv", newest.getId(), Instant.parse("2026-01-03T00:00:00Z"));
+        setCreatedAt(entityManager, "cv", oldest.getId(), Instant.parse("2026-01-01T00:00:00Z"));
+        setCreatedAt(entityManager, "cv", othersNewest.getId(), Instant.parse("2026-01-04T00:00:00Z"));
         entityManager.clear();
 
         assertThat(cvRepository.findByUserIdOrderByCreatedAtDesc(owner))
@@ -204,14 +205,6 @@ class CvRepositoryTest {
 
     private Cv persistCv(Long userId, String storageKey) {
         return entityManager.persistAndFlush(new Cv(userId, FILE_NAME, CONTENT, storageKey));
-    }
-
-    private void setCreatedAt(Cv cv, Instant createdAt) {
-        entityManager.getEntityManager()
-                .createNativeQuery("update cv set created_at = :createdAt where id = :id")
-                .setParameter("createdAt", createdAt)
-                .setParameter("id", cv.getId())
-                .executeUpdate();
     }
 
     private long countCvsInDatabase(Long userId) {

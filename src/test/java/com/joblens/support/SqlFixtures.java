@@ -2,6 +2,7 @@ package com.joblens.support;
 
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 
+import java.time.Instant;
 import java.util.UUID;
 
 /**
@@ -31,5 +32,13 @@ public final class SqlFixtures {
                 .setParameter("id", id)
                 .getSingleResult();
         return count.longValue();
+    }
+
+    public static void setCreatedAt(TestEntityManager entityManager, String table, Long id, Instant createdAt) {
+        entityManager.getEntityManager()
+                .createNativeQuery("update " + table + " set created_at = :createdAt where id = :id")
+                .setParameter("createdAt", createdAt)
+                .setParameter("id", id)
+                .executeUpdate();
     }
 }
