@@ -119,6 +119,28 @@ class JwtServiceTest {
     }
 
     @Test
+    void extractUserPublicId_noSubject_returnsEmpty() {
+        String token = Jwts.builder()
+                .issuer(ISSUER)
+                .expiration(Date.from(NOW.plus(TTL)))
+                .signWith(Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+
+        assertThat(jwtService.extractUserPublicId(token)).isEmpty();
+    }
+
+    @Test
+    void extractUserPublicId_noExpiration_returnsEmpty() {
+        String token = Jwts.builder()
+                .issuer(ISSUER)
+                .subject(UUID.randomUUID().toString())
+                .signWith(Keys.hmacShaKeyFor(SECRET.getBytes(StandardCharsets.UTF_8)))
+                .compact();
+
+        assertThat(jwtService.extractUserPublicId(token)).isEmpty();
+    }
+
+    @Test
     void extractUserPublicId_algNone_returnsEmpty() {
         String token = Jwts.builder()
                 .issuer(ISSUER)

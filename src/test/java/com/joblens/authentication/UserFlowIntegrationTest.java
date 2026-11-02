@@ -5,8 +5,11 @@ import com.joblens.authentication.domain.entity.RefreshToken;
 import com.joblens.authentication.domain.entity.User;
 import com.joblens.authentication.domain.repository.RefreshTokenRepository;
 import com.joblens.authentication.domain.repository.UserRepository;
+import com.joblens.authentication.infrastructure.security.JwtProperties;
 import com.joblens.support.DatabaseCleaner;
 import com.joblens.support.FlowIntegrationTest;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,6 +19,11 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+
+import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Date;
 
 import static com.joblens.support.ApiErrorAssertions.expectUnauthorized;
 import static com.joblens.support.AuthFlowRequests.bearer;
@@ -52,6 +60,9 @@ class UserFlowIntegrationTest {
     @Autowired
     private DatabaseCleaner databaseCleaner;
 
+    @Autowired
+    private JwtProperties jwtProperties;
+
     @BeforeEach
     @AfterEach
     void cleanDatabase() {
@@ -77,6 +88,33 @@ class UserFlowIntegrationTest {
         String tampered = bearer.substring(0, signatureStart) + replacement + bearer.substring(signatureStart + 1);
 
         expectUnauthorized(mockMvc.perform(get("/users/me").header(HttpHeaders.AUTHORIZATION, tampered)), "/users/me");
+    }
+
+    @Test
+    void getAccount_accessTokenWithoutSubject_returns401AccessTokenInvalid() throws Exception {
+        String token = Jwts.builder()
+                .issuer(jwtProperties.issuer())
+                .expiration(Date.from(Instant.now().plus(jwtProperties.accessTokenTtl())))
+                .signWith(signingKey())
+                .compact();
+
+        expectUnauthorized(mockMvc.perform(get("/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token)),
+                "/users/me");
+    }
+
+    // Real user, valid signature, issuer and subject: only the missing exp can cause the 401.
+    @Test
+    void getAccount_accessTokenWithoutExpiration_returns401AccessTokenInvalid() throws Exception {
+        registerAndLogin(mockMvc, EMAIL, PASSWORD);
+        User user = userRepository.findByEmail(EMAIL).orElseThrow();
+        String token = Jwts.builder()
+                .issuer(jwtProperties.issuer())
+                .subject(user.getPublicId().toString())
+                .signWith(signingKey())
+                .compact();
+
+        expectUnauthorized(mockMvc.perform(get("/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token)),
+                "/users/me");
     }
 
     @Test
@@ -150,5 +188,9 @@ class UserFlowIntegrationTest {
 
     private static String refreshTokenFrom(MvcResult loginResult) throws Exception {
         return JsonPath.read(loginResult.getResponse().getContentAsString(), "$.refreshToken");
+    }
+
+    private SecretKey signingKey() {
+        return Keys.hmacShaKeyFor(jwtProperties.secret().getBytes(StandardCharsets.UTF_8));
     }
 }

@@ -1,5 +1,6 @@
 package com.joblens.authentication.infrastructure.security;
 
+import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -38,19 +39,23 @@ public class JwtService {
     }
 
     /**
-     * Returns the user's public_id if the token is valid; empty if it is invalid or expired.
+     * Returns the user's public_id if the token is valid; empty if it is invalid, expired,
+     * or has no subject or no expiration.
      */
     public Optional<UUID> extractUserPublicId(String token) {
         try {
-            String subject = Jwts.parser()
+            Claims claims = Jwts.parser()
                     .verifyWith(key)
                     .requireIssuer(properties.issuer())
                     .clock(() -> Date.from(clock.instant()))
                     .build()
                     .parseSignedClaims(token)
-                    .getPayload()
-                    .getSubject();
-            return Optional.of(UUID.fromString(subject));
+                    .getPayload();
+            // jjwt checks exp only when present, and returns a null subject when it is missing, empty or blank.
+            if (claims.getExpiration() == null) {
+                return Optional.empty();
+            }
+            return Optional.ofNullable(claims.getSubject()).map(UUID::fromString);
         } catch (JwtException | IllegalArgumentException e) {
             return Optional.empty();
         }
