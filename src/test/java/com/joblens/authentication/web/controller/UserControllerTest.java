@@ -56,6 +56,9 @@ class UserControllerTest {
     private static final String DELETE_ACCOUNT_JSON = """
             {"password": "secret-password"}
             """;
+    // 2 bytes per char in UTF-8, so these stay under the old 72-char limit
+    private static final String PASSWORD_OF_72_BYTES = "é".repeat(36);
+    private static final String PASSWORD_OF_73_BYTES = PASSWORD_OF_72_BYTES + "a";
     private static final UserResponse USER_RESPONSE = new UserResponse(PUBLIC_ID, EMAIL,
             Instant.parse("2026-01-15T10:00:00Z"), Instant.parse("2026-02-20T12:30:00Z"));
 
@@ -174,6 +177,17 @@ class UserControllerTest {
     }
 
     @Test
+    void changePassword_newPasswordShorterThan8_returns400WithAtLeastMessage() throws Exception {
+        expectValidationError(putJson("/users/me/password", """
+                {"currentPassword": "secret-password", "newPassword": "1234567"}
+                """), "/users/me/password")
+                .andExpect(jsonPath("$.details[*].field", hasItem("newPassword")))
+                .andExpect(jsonPath("$.details[*].message", hasItem("size must be at least 8")));
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
     void changePassword_newPasswordLongerThan72_returns400WithNewPasswordFieldError() throws Exception {
         expectValidationError(putJson("/users/me/password", """
                 {"currentPassword": "secret-password", "newPassword": "%s"}
@@ -197,6 +211,27 @@ class UserControllerTest {
     }
 
     @Test
+    void changePassword_newPasswordOver72BytesWithMultibyteChars_returns400WithNewPasswordFieldError()
+            throws Exception {
+        expectValidationError(putJson("/users/me/password", """
+                {"currentPassword": "secret-password", "newPassword": "%s"}
+                """.formatted(PASSWORD_OF_73_BYTES)), "/users/me/password")
+                .andExpect(jsonPath("$.details[*].field", hasItem("newPassword")));
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void changePassword_newPasswordOf72BytesWithMultibyteChars_returns204() throws Exception {
+        putJson("/users/me/password", """
+                {"currentPassword": "secret-password", "newPassword": "%s"}
+                """.formatted(PASSWORD_OF_72_BYTES))
+                .andExpect(status().isNoContent());
+
+        verify(userService).changePassword(AUTHENTICATED_USER, PASSWORD, PASSWORD_OF_72_BYTES);
+    }
+
+    @Test
     void changePassword_shortCurrentPassword_doesNotApplyMinSizeConstraint() throws Exception {
         putJson("/users/me/password", """
                 {"currentPassword": "short", "newPassword": "new-secret-password"}
@@ -214,6 +249,27 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.details[*].field", hasItem("currentPassword")));
 
         verifyNoInteractions(userService);
+    }
+
+    @Test
+    void changePassword_currentPasswordOver72BytesWithMultibyteChars_returns400WithCurrentPasswordFieldError()
+            throws Exception {
+        expectValidationError(putJson("/users/me/password", """
+                {"currentPassword": "%s", "newPassword": "new-secret-password"}
+                """.formatted(PASSWORD_OF_73_BYTES)), "/users/me/password")
+                .andExpect(jsonPath("$.details[*].field", hasItem("currentPassword")));
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void changePassword_currentPasswordOf72BytesWithMultibyteChars_returns204() throws Exception {
+        putJson("/users/me/password", """
+                {"currentPassword": "%s", "newPassword": "new-secret-password"}
+                """.formatted(PASSWORD_OF_72_BYTES))
+                .andExpect(status().isNoContent());
+
+        verify(userService).changePassword(AUTHENTICATED_USER, PASSWORD_OF_72_BYTES, NEW_PASSWORD);
     }
 
     @Test
@@ -305,6 +361,26 @@ class UserControllerTest {
                 .andExpect(jsonPath("$.details[*].field", hasItem("password")));
 
         verifyNoInteractions(userService);
+    }
+
+    @Test
+    void deleteAccount_passwordOver72BytesWithMultibyteChars_returns400WithPasswordFieldError() throws Exception {
+        expectValidationError(deleteJson("/users/me", """
+                {"password": "%s"}
+                """.formatted(PASSWORD_OF_73_BYTES)), "/users/me")
+                .andExpect(jsonPath("$.details[*].field", hasItem("password")));
+
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void deleteAccount_passwordOf72BytesWithMultibyteChars_returns204() throws Exception {
+        deleteJson("/users/me", """
+                {"password": "%s"}
+                """.formatted(PASSWORD_OF_72_BYTES))
+                .andExpect(status().isNoContent());
+
+        verify(userService).deleteAccount(AUTHENTICATED_USER, PASSWORD_OF_72_BYTES);
     }
 
     @Test

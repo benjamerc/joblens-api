@@ -49,6 +49,9 @@ class AuthControllerTest {
             """;
     private static final AuthResponse TOKENS =
             new AuthResponse("access-token", "new-refresh", 900L);
+    // 2 bytes per char in UTF-8, so these stay under the old 72-char limit
+    private static final String PASSWORD_OF_72_BYTES = "é".repeat(36);
+    private static final String PASSWORD_OF_73_BYTES = PASSWORD_OF_72_BYTES + "a";
 
     @Autowired
     private MockMvc mockMvc;
@@ -99,6 +102,17 @@ class AuthControllerTest {
     }
 
     @Test
+    void register_passwordShorterThan8_returns400WithAtLeastMessage() throws Exception {
+        expectValidationError(postJson("/auth/register", """
+                {"email": "user@example.com", "password": "1234567"}
+                """), "/auth/register")
+                .andExpect(jsonPath("$.details[*].field", hasItem("password")))
+                .andExpect(jsonPath("$.details[*].message", hasItem("size must be at least 8")));
+
+        verifyNoInteractions(authService);
+    }
+
+    @Test
     void register_passwordLongerThan72_returns400WithPasswordFieldError() throws Exception {
         expectValidationError(postJson("/auth/register", """
                 {"email": "user@example.com", "password": "%s"}
@@ -119,6 +133,26 @@ class AuthControllerTest {
                 .andExpect(status().isCreated());
 
         verify(authService).register(EMAIL, password);
+    }
+
+    @Test
+    void register_passwordOver72BytesWithMultibyteChars_returns400WithPasswordFieldError() throws Exception {
+        expectValidationError(postJson("/auth/register", """
+                {"email": "user@example.com", "password": "%s"}
+                """.formatted(PASSWORD_OF_73_BYTES)), "/auth/register")
+                .andExpect(jsonPath("$.details[*].field", hasItem("password")));
+
+        verifyNoInteractions(authService);
+    }
+
+    @Test
+    void register_passwordOf72BytesWithMultibyteChars_returns201() throws Exception {
+        postJson("/auth/register", """
+                {"email": "user@example.com", "password": "%s"}
+                """.formatted(PASSWORD_OF_72_BYTES))
+                .andExpect(status().isCreated());
+
+        verify(authService).register(EMAIL, PASSWORD_OF_72_BYTES);
     }
 
     @Test
@@ -212,6 +246,26 @@ class AuthControllerTest {
         postJson("/auth/login", """
                 {"email": "user@example.com", "password": "%s"}
                 """.formatted(password))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void login_passwordOver72BytesWithMultibyteChars_returns400WithPasswordFieldError() throws Exception {
+        expectValidationError(postJson("/auth/login", """
+                {"email": "user@example.com", "password": "%s"}
+                """.formatted(PASSWORD_OF_73_BYTES)), "/auth/login")
+                .andExpect(jsonPath("$.details[*].field", hasItem("password")));
+
+        verifyNoInteractions(authService);
+    }
+
+    @Test
+    void login_passwordOf72BytesWithMultibyteChars_reachesService() throws Exception {
+        when(authService.login(EMAIL, PASSWORD_OF_72_BYTES)).thenReturn(TOKENS);
+
+        postJson("/auth/login", """
+                {"email": "user@example.com", "password": "%s"}
+                """.formatted(PASSWORD_OF_72_BYTES))
                 .andExpect(status().isOk());
     }
 

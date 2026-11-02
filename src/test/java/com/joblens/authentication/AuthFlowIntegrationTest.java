@@ -14,7 +14,9 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import static com.joblens.support.ApiErrorAssertions.expectValidationError;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -61,6 +63,19 @@ class AuthFlowIntegrationTest {
         register(EMAIL)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("EMAIL_ALREADY_EXISTS"));
+    }
+
+    @Test
+    void register_passwordOver72BytesWithMultibyteChars_returns400AndCreatesNoUser() throws Exception {
+        // 37 chars, 73 bytes: BCrypt would reject it with a 500 if validation let it through
+        String password = "é".repeat(36) + "a";
+
+        expectValidationError(postJson("/auth/register", """
+                {"email": "%s", "password": "%s"}
+                """.formatted(EMAIL, password)), "/auth/register")
+                .andExpect(jsonPath("$.details[*].field", hasItem("password")));
+
+        assertThat(userRepository.count()).isZero();
     }
 
     @Test

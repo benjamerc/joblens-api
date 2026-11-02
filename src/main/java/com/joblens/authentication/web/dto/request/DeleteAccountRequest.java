@@ -1,9 +1,9 @@
 package com.joblens.authentication.web.dto.request;
 
+import com.joblens.authentication.web.validation.MaxUtf8Bytes;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
 
 public record DeleteAccountRequest(
-        @NotBlank @Size(max = 72) String password
+        @NotBlank @MaxUtf8Bytes(72) String password
 ) {
 }
