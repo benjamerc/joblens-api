@@ -54,6 +54,7 @@ Relationships:
 - Every refresh revokes the token used and issues a new one. If a revoked token is used again, all of the user's sessions are revoked (`revokeAllByUserId`).
 - Logout is idempotent: a token that is unknown or already revoked is ignored.
 - Passwords are limited to 72 UTF-8 bytes, BCrypt's limit: every password field uses `@MaxUtf8Bytes(72)` (`authentication/web/validation`), because `@Size` counts UTF-16 chars and BCrypt rejects longer input with a 500.
+- An access token without a subject or without `exp` is rejected like an invalid one (`JwtService.extractUserPublicId` returns empty, so protected endpoints answer 401 `ACCESS_TOKEN_INVALID`): jjwt only checks `exp` when present and returns a null subject when it is missing, empty or blank.
 
 ## Architecture
 
