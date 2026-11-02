@@ -19,6 +19,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -28,6 +29,7 @@ import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -172,6 +174,49 @@ class ConfigurationServiceTest {
         assertThatThrownBy(() -> createWith(NAME, JOB_POSITION, DESCRIPTION, WorkMode.REMOTE))
                 .isInstanceOf(SearchProcessForConfigurationNotFoundException.class);
         verify(configurationRepository, never()).save(any());
+    }
+
+    // list
+
+    @Test
+    void list_severalConfigurations_returnsResponsesInRepositoryOrder() {
+        givenOwnProcess();
+        Configuration newest = new Configuration(SEARCH_PROCESS_ID, NAME, DESCRIPTION, JOB_POSITION,
+                EXCLUDED_KEYWORDS, TECHNOLOGIES, EXPERIENCE, LOCATION, WorkMode.REMOTE);
+        Configuration oldest = new Configuration(SEARCH_PROCESS_ID, "React Madrid", null, "Frontend developer",
+                null, null, null, null, null);
+        ReflectionTestUtils.setField(newest, "createdAt", CREATED_AT);
+        ReflectionTestUtils.setField(oldest, "createdAt", Instant.parse("2026-01-10T08:00:00Z"));
+        when(configurationRepository.findBySearchProcessIdOrderByCreatedAtDesc(SEARCH_PROCESS_ID))
+                .thenReturn(List.of(newest, oldest));
+
+        List<ConfigurationResponse> responses = configurationService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID);
+
+        assertThat(responses).containsExactly(
+                new ConfigurationResponse(newest.getPublicId(), NAME, DESCRIPTION, JOB_POSITION, EXCLUDED_KEYWORDS,
+                        TECHNOLOGIES, EXPERIENCE, LOCATION, WorkMode.REMOTE, CREATED_AT),
+                new ConfigurationResponse(oldest.getPublicId(), "React Madrid", null, "Frontend developer", null,
+                        null, null, null, null, Instant.parse("2026-01-10T08:00:00Z")));
+    }
+
+    @Test
+    void list_noConfigurations_returnsEmptyList() {
+        givenOwnProcess();
+        when(configurationRepository.findBySearchProcessIdOrderByCreatedAtDesc(SEARCH_PROCESS_ID))
+                .thenReturn(List.of());
+
+        assertThat(configurationService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID)).isEmpty();
+    }
+
+    // Also covers another user's process: the lookup is scoped to the authenticated user's id.
+    @Test
+    void list_processNotFoundForUser_throwsSearchProcessForConfigurationNotFoundException() {
+        when(searchProcessApi.findOwnedSearchProcessIdByUser(SEARCH_PROCESS_PUBLIC_ID, USER_ID))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> configurationService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID))
+                .isInstanceOf(SearchProcessForConfigurationNotFoundException.class);
+        verifyNoInteractions(configurationRepository);
     }
 
     private void givenOwnProcess() {

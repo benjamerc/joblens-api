@@ -20,6 +20,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -32,6 +33,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -286,6 +288,68 @@ class ConfigurationControllerTest {
     void create_missingToken_returns401AccessTokenInvalid() throws Exception {
         expectUnauthorized(mockMvc.perform(post(CONFIGURATIONS_PATH)
                 .contentType(MediaType.APPLICATION_JSON).content(CREATE_JSON)), CONFIGURATIONS_PATH);
+
+        verifyNoInteractions(configurationService);
+    }
+
+    // list
+
+    @Test
+    void list_severalConfigurations_returns200WithConfigurationsInServiceOrder() throws Exception {
+        UUID otherId = UUID.fromString("1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e");
+        when(configurationService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID)).thenReturn(List.of(
+                CONFIGURATION_RESPONSE,
+                new ConfigurationResponse(otherId, "React Madrid", null, "Frontend developer", null, null, null,
+                        null, null, Instant.parse("2026-01-10T08:00:00Z"))));
+
+        mockMvc.perform(authenticated(get(CONFIGURATIONS_PATH)))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].publicId").value(CONFIGURATION_ID.toString()))
+                .andExpect(jsonPath("$[0].name").value(NAME))
+                .andExpect(jsonPath("$[0].excludedKeywords").value(EXCLUDED_KEYWORDS))
+                .andExpect(jsonPath("$[0].technologies").value(TECHNOLOGIES))
+                .andExpect(jsonPath("$[0].workMode").value("REMOTE"))
+                .andExpect(jsonPath("$[0].id").doesNotExist())
+                .andExpect(jsonPath("$[0].searchProcessId").doesNotExist())
+                .andExpect(jsonPath("$[1].publicId").value(otherId.toString()))
+                .andExpect(jsonPath("$[1].name").value("React Madrid"))
+                .andExpect(jsonPath("$[1].createdAt").value("2026-01-10T08:00:00Z"));
+    }
+
+    @Test
+    void list_noConfigurations_returns200WithEmptyArray() throws Exception {
+        when(configurationService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID)).thenReturn(List.of());
+
+        mockMvc.perform(authenticated(get(CONFIGURATIONS_PATH)))
+                .andExpect(status().isOk())
+                .andExpect(content().json("[]"));
+    }
+
+    @Test
+    void list_invalidSearchProcessPublicId_returns400InvalidRequestParameter() throws Exception {
+        String path = "/search-processes/not-a-uuid/configurations";
+
+        expectError(mockMvc.perform(authenticated(get(path))), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", path);
+
+        verifyNoInteractions(configurationService);
+    }
+
+    // Also covers another user's process: the service reports both cases with the same exception.
+    @Test
+    void list_processNotFound_returns404SearchProcessNotFound() throws Exception {
+        when(configurationService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID))
+                .thenThrow(new SearchProcessForConfigurationNotFoundException());
+
+        expectError(mockMvc.perform(authenticated(get(CONFIGURATIONS_PATH))), 404,
+                "SEARCH_PROCESS_NOT_FOUND", "Search process not found", CONFIGURATIONS_PATH);
+    }
+
+    @Test
+    void list_missingToken_returns401AccessTokenInvalid() throws Exception {
+        expectUnauthorized(mockMvc.perform(get(CONFIGURATIONS_PATH)), CONFIGURATIONS_PATH);
 
         verifyNoInteractions(configurationService);
     }

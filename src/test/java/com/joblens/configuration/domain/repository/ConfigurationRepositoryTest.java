@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -25,6 +26,50 @@ class ConfigurationRepositoryTest {
 
     @Autowired
     private TestEntityManager entityManager;
+
+    // findBySearchProcessIdOrderByCreatedAtDesc
+
+    @Test
+    void findBySearchProcessIdOrderByCreatedAtDesc_severalConfigurations_returnsThemNewestFirst() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        Configuration middle = persistConfiguration(searchProcessId, "Middle");
+        Configuration newest = persistConfiguration(searchProcessId, "Newest");
+        Configuration oldest = persistConfiguration(searchProcessId, "Oldest");
+        // Fixed timestamps, inserted out of order, so the result depends only on ORDER BY.
+        setCreatedAt(middle, Instant.parse("2026-01-02T00:00:00Z"));
+        setCreatedAt(newest, Instant.parse("2026-01-03T00:00:00Z"));
+        setCreatedAt(oldest, Instant.parse("2026-01-01T00:00:00Z"));
+        entityManager.clear();
+
+        assertThat(configurationRepository.findBySearchProcessIdOrderByCreatedAtDesc(searchProcessId))
+                .extracting(Configuration::getName)
+                .containsExactly("Newest", "Middle", "Oldest");
+    }
+
+    @Test
+    void findBySearchProcessIdOrderByCreatedAtDesc_configurationsOfSeveralProcesses_returnsOnlyThatProcessConfigurations() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        Long otherSearchProcessId = persistSearchProcess(owner, "Frontend jobs");
+        persistConfiguration(searchProcessId, "Java Madrid");
+        persistConfiguration(otherSearchProcessId, "React Madrid");
+        entityManager.clear();
+
+        assertThat(configurationRepository.findBySearchProcessIdOrderByCreatedAtDesc(searchProcessId))
+                .extracting(Configuration::getName)
+                .containsExactly("Java Madrid");
+    }
+
+    @Test
+    void findBySearchProcessIdOrderByCreatedAtDesc_processWithoutConfigurations_returnsEmpty() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        Long otherSearchProcessId = persistSearchProcess(owner, "Frontend jobs");
+        persistConfiguration(otherSearchProcessId, "React Madrid");
+
+        assertThat(configurationRepository.findBySearchProcessIdOrderByCreatedAtDesc(searchProcessId)).isEmpty();
+    }
 
     // findIdByPublicIdAndSearchProcessId
 
@@ -121,6 +166,14 @@ class ConfigurationRepositoryTest {
     private Configuration persistConfiguration(Long searchProcessId, String name) {
         return entityManager.persistAndFlush(new Configuration(searchProcessId, name, null, JOB_POSITION,
                 null, null, null, null, WorkMode.REMOTE));
+    }
+
+    private void setCreatedAt(Configuration configuration, Instant createdAt) {
+        entityManager.getEntityManager()
+                .createNativeQuery("update configuration set created_at = :createdAt where id = :id")
+                .setParameter("createdAt", createdAt)
+                .setParameter("id", configuration.getId())
+                .executeUpdate();
     }
 
     private long countConfigurationsInDatabase(Long searchProcessId) {
