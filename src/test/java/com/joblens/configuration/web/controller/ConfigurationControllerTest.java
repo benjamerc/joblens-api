@@ -2,6 +2,7 @@ package com.joblens.configuration.web.controller;
 
 import com.joblens.authentication.api.AccessTokenAuthenticator;
 import com.joblens.configuration.domain.entity.WorkMode;
+import com.joblens.configuration.domain.exception.ConfigurationNotFoundException;
 import com.joblens.configuration.domain.exception.SearchProcessForConfigurationNotFoundException;
 import com.joblens.configuration.domain.service.ConfigurationService;
 import com.joblens.configuration.web.dto.response.ConfigurationResponse;
@@ -16,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -46,6 +48,7 @@ class ConfigurationControllerTest {
     private static final UUID SEARCH_PROCESS_ID = UUID.fromString("9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d");
     private static final UUID CONFIGURATION_ID = UUID.fromString("7e6d5c4b-3a2f-4e1d-9c8b-7a6f5e4d3c2b");
     private static final String CONFIGURATIONS_PATH = "/search-processes/" + SEARCH_PROCESS_ID + "/configurations";
+    private static final String CONFIGURATION_PATH = CONFIGURATIONS_PATH + "/" + CONFIGURATION_ID;
     private static final String NAME = "Java Madrid";
     private static final String DESCRIPTION = "Senior backend roles";
     private static final String JOB_POSITION = "Backend developer";
@@ -61,6 +64,13 @@ class ConfigurationControllerTest {
     private static final ConfigurationResponse CONFIGURATION_RESPONSE = new ConfigurationResponse(
             CONFIGURATION_ID, NAME, DESCRIPTION, JOB_POSITION, EXCLUDED_KEYWORDS, TECHNOLOGIES, EXPERIENCE,
             LOCATION, WorkMode.REMOTE, Instant.parse("2026-01-15T10:00:00Z"));
+    private static final String CONFIGURATION_JSON = """
+            {"publicId": "7e6d5c4b-3a2f-4e1d-9c8b-7a6f5e4d3c2b", "name": "Java Madrid",
+             "description": "Senior backend roles", "jobPosition": "Backend developer",
+             "excludedKeywords": "PHP, consultancy", "technologies": "Java, Spring Boot, PostgreSQL",
+             "experience": "3-5 years", "location": "Madrid", "workMode": "REMOTE",
+             "createdAt": "2026-01-15T10:00:00Z"}
+            """;
 
     @Autowired
     private MockMvc mockMvc;
@@ -302,20 +312,18 @@ class ConfigurationControllerTest {
                 new ConfigurationResponse(otherId, "React Madrid", null, "Frontend developer", null, null, null,
                         null, null, Instant.parse("2026-01-10T08:00:00Z"))));
 
-        mockMvc.perform(authenticated(get(CONFIGURATIONS_PATH)))
-                .andExpect(status().isOk())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.length()").value(2))
-                .andExpect(jsonPath("$[0].publicId").value(CONFIGURATION_ID.toString()))
-                .andExpect(jsonPath("$[0].name").value(NAME))
-                .andExpect(jsonPath("$[0].excludedKeywords").value(EXCLUDED_KEYWORDS))
-                .andExpect(jsonPath("$[0].technologies").value(TECHNOLOGIES))
-                .andExpect(jsonPath("$[0].workMode").value("REMOTE"))
-                .andExpect(jsonPath("$[0].id").doesNotExist())
-                .andExpect(jsonPath("$[0].searchProcessId").doesNotExist())
-                .andExpect(jsonPath("$[1].publicId").value(otherId.toString()))
-                .andExpect(jsonPath("$[1].name").value("React Madrid"))
-                .andExpect(jsonPath("$[1].createdAt").value("2026-01-10T08:00:00Z"));
+        expectConfigurationJson(mockMvc.perform(authenticated(get(CONFIGURATIONS_PATH)))
+                .andExpect(status().isOk()), """
+                [{"publicId": "7e6d5c4b-3a2f-4e1d-9c8b-7a6f5e4d3c2b", "name": "Java Madrid",
+                  "description": "Senior backend roles", "jobPosition": "Backend developer",
+                  "excludedKeywords": "PHP, consultancy", "technologies": "Java, Spring Boot, PostgreSQL",
+                  "experience": "3-5 years", "location": "Madrid", "workMode": "REMOTE",
+                  "createdAt": "2026-01-15T10:00:00Z"},
+                 {"publicId": "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e", "name": "React Madrid",
+                  "description": null, "jobPosition": "Frontend developer", "excludedKeywords": null,
+                  "technologies": null, "experience": null, "location": null, "workMode": null,
+                  "createdAt": "2026-01-10T08:00:00Z"}]
+                """);
     }
 
     @Test
@@ -337,7 +345,6 @@ class ConfigurationControllerTest {
         verifyNoInteractions(configurationService);
     }
 
-    // Also covers another user's process: the service reports both cases with the same exception.
     @Test
     void list_processNotFound_returns404SearchProcessNotFound() throws Exception {
         when(configurationService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID))
@@ -354,6 +361,63 @@ class ConfigurationControllerTest {
         verifyNoInteractions(configurationService);
     }
 
+    // get
+
+    @Test
+    void get_ownProcessAndConfiguration_returns200WithConfigurationAndPassesUserAndPublicIds() throws Exception {
+        when(configurationService.get(AUTHENTICATED_USER, SEARCH_PROCESS_ID, CONFIGURATION_ID))
+                .thenReturn(CONFIGURATION_RESPONSE);
+
+        expectConfigurationJson(mockMvc.perform(authenticated(get(CONFIGURATION_PATH)))
+                .andExpect(status().isOk()), CONFIGURATION_JSON);
+    }
+
+    @Test
+    void get_invalidSearchProcessPublicId_returns400InvalidRequestParameter() throws Exception {
+        String path = "/search-processes/not-a-uuid/configurations/" + CONFIGURATION_ID;
+
+        expectError(mockMvc.perform(authenticated(get(path))), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", path);
+
+        verifyNoInteractions(configurationService);
+    }
+
+    @Test
+    void get_invalidConfigurationPublicId_returns400InvalidRequestParameter() throws Exception {
+        String path = CONFIGURATIONS_PATH + "/not-a-uuid";
+
+        expectError(mockMvc.perform(authenticated(get(path))), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", path);
+
+        verifyNoInteractions(configurationService);
+    }
+
+    @Test
+    void get_processNotFound_returns404SearchProcessNotFound() throws Exception {
+        when(configurationService.get(AUTHENTICATED_USER, SEARCH_PROCESS_ID, CONFIGURATION_ID))
+                .thenThrow(new SearchProcessForConfigurationNotFoundException());
+
+        expectError(mockMvc.perform(authenticated(get(CONFIGURATION_PATH))), 404,
+                "SEARCH_PROCESS_NOT_FOUND", "Search process not found", CONFIGURATION_PATH);
+    }
+
+    // Also covers a configuration of another process: the service reports both cases with the same exception.
+    @Test
+    void get_configurationNotFound_returns404ConfigurationNotFound() throws Exception {
+        when(configurationService.get(AUTHENTICATED_USER, SEARCH_PROCESS_ID, CONFIGURATION_ID))
+                .thenThrow(new ConfigurationNotFoundException());
+
+        expectError(mockMvc.perform(authenticated(get(CONFIGURATION_PATH))), 404,
+                "CONFIGURATION_NOT_FOUND", "Configuration not found", CONFIGURATION_PATH);
+    }
+
+    @Test
+    void get_missingToken_returns401AccessTokenInvalid() throws Exception {
+        expectUnauthorized(mockMvc.perform(get(CONFIGURATION_PATH)), CONFIGURATION_PATH);
+
+        verifyNoInteractions(configurationService);
+    }
+
     private ResultActions postJson(String body) throws Exception {
         return mockMvc.perform(authenticated(post(CONFIGURATIONS_PATH))
                 .contentType(MediaType.APPLICATION_JSON).content(body));
@@ -361,5 +425,11 @@ class ConfigurationControllerTest {
 
     private ResultActions expectValidationError(ResultActions result) throws Exception {
         return ApiErrorAssertions.expectValidationError(result, CONFIGURATIONS_PATH);
+    }
+
+    private static void expectConfigurationJson(ResultActions result, String expectedJson) throws Exception {
+        result
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(content().json(expectedJson, JsonCompareMode.STRICT));
     }
 }

@@ -13,6 +13,7 @@ import java.util.UUID;
 
 import static com.joblens.support.SqlFixtures.countWhere;
 import static com.joblens.support.SqlFixtures.persistUser;
+import static com.joblens.support.SqlFixtures.setCreatedAt;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
@@ -30,16 +31,19 @@ class ConfigurationRepositoryTest {
     // findBySearchProcessIdOrderByCreatedAtDesc
 
     @Test
-    void findBySearchProcessIdOrderByCreatedAtDesc_severalConfigurations_returnsThemNewestFirst() {
+    void findBySearchProcessIdOrderByCreatedAtDesc_configurationsOfSeveralProcesses_returnsOnlyThatProcessConfigurationsNewestFirst() {
         Long owner = persistUser(entityManager, "owner@example.com");
         Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        Long otherSearchProcessId = persistSearchProcess(owner, "Frontend jobs");
         Configuration middle = persistConfiguration(searchProcessId, "Middle");
         Configuration newest = persistConfiguration(searchProcessId, "Newest");
         Configuration oldest = persistConfiguration(searchProcessId, "Oldest");
+        Configuration othersNewest = persistConfiguration(otherSearchProcessId, "Other");
         // Fixed timestamps, inserted out of order, so the result depends only on ORDER BY.
-        setCreatedAt(middle, Instant.parse("2026-01-02T00:00:00Z"));
-        setCreatedAt(newest, Instant.parse("2026-01-03T00:00:00Z"));
-        setCreatedAt(oldest, Instant.parse("2026-01-01T00:00:00Z"));
+        setCreatedAt(entityManager, "configuration", middle.getId(), Instant.parse("2026-01-02T00:00:00Z"));
+        setCreatedAt(entityManager, "configuration", newest.getId(), Instant.parse("2026-01-03T00:00:00Z"));
+        setCreatedAt(entityManager, "configuration", oldest.getId(), Instant.parse("2026-01-01T00:00:00Z"));
+        setCreatedAt(entityManager, "configuration", othersNewest.getId(), Instant.parse("2026-01-04T00:00:00Z"));
         entityManager.clear();
 
         assertThat(configurationRepository.findBySearchProcessIdOrderByCreatedAtDesc(searchProcessId))
@@ -47,28 +51,41 @@ class ConfigurationRepositoryTest {
                 .containsExactly("Newest", "Middle", "Oldest");
     }
 
+    // findByPublicIdAndSearchProcessId
+
     @Test
-    void findBySearchProcessIdOrderByCreatedAtDesc_configurationsOfSeveralProcesses_returnsOnlyThatProcessConfigurations() {
+    void findByPublicIdAndSearchProcessId_processConfiguration_returnsConfiguration() {
         Long owner = persistUser(entityManager, "owner@example.com");
         Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
-        Long otherSearchProcessId = persistSearchProcess(owner, "Frontend jobs");
-        persistConfiguration(searchProcessId, "Java Madrid");
-        persistConfiguration(otherSearchProcessId, "React Madrid");
+        Configuration configuration = persistConfiguration(searchProcessId, "Java Madrid");
         entityManager.clear();
 
-        assertThat(configurationRepository.findBySearchProcessIdOrderByCreatedAtDesc(searchProcessId))
-                .extracting(Configuration::getName)
-                .containsExactly("Java Madrid");
+        assertThat(configurationRepository.findByPublicIdAndSearchProcessId(configuration.getPublicId(),
+                searchProcessId))
+                .get()
+                .extracting(Configuration::getId, Configuration::getName)
+                .containsExactly(configuration.getId(), "Java Madrid");
     }
 
     @Test
-    void findBySearchProcessIdOrderByCreatedAtDesc_processWithoutConfigurations_returnsEmpty() {
+    void findByPublicIdAndSearchProcessId_unknownPublicId_returnsEmpty() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        persistConfiguration(searchProcessId, "Java Madrid");
+
+        assertThat(configurationRepository.findByPublicIdAndSearchProcessId(UUID.randomUUID(), searchProcessId))
+                .isEmpty();
+    }
+
+    @Test
+    void findByPublicIdAndSearchProcessId_otherProcessConfiguration_returnsEmpty() {
         Long owner = persistUser(entityManager, "owner@example.com");
         Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
         Long otherSearchProcessId = persistSearchProcess(owner, "Frontend jobs");
-        persistConfiguration(otherSearchProcessId, "React Madrid");
+        Configuration othersConfiguration = persistConfiguration(otherSearchProcessId, "React Madrid");
 
-        assertThat(configurationRepository.findBySearchProcessIdOrderByCreatedAtDesc(searchProcessId)).isEmpty();
+        assertThat(configurationRepository.findByPublicIdAndSearchProcessId(othersConfiguration.getPublicId(),
+                searchProcessId)).isEmpty();
     }
 
     // findIdByPublicIdAndSearchProcessId
@@ -166,14 +183,6 @@ class ConfigurationRepositoryTest {
     private Configuration persistConfiguration(Long searchProcessId, String name) {
         return entityManager.persistAndFlush(new Configuration(searchProcessId, name, null, JOB_POSITION,
                 null, null, null, null, WorkMode.REMOTE));
-    }
-
-    private void setCreatedAt(Configuration configuration, Instant createdAt) {
-        entityManager.getEntityManager()
-                .createNativeQuery("update configuration set created_at = :createdAt where id = :id")
-                .setParameter("createdAt", createdAt)
-                .setParameter("id", configuration.getId())
-                .executeUpdate();
     }
 
     private long countConfigurationsInDatabase(Long searchProcessId) {

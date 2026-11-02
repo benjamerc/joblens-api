@@ -3,6 +3,7 @@ package com.joblens.configuration.domain.service;
 import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.configuration.domain.entity.Configuration;
 import com.joblens.configuration.domain.entity.WorkMode;
+import com.joblens.configuration.domain.exception.ConfigurationNotFoundException;
 import com.joblens.configuration.domain.exception.SearchProcessForConfigurationNotFoundException;
 import com.joblens.configuration.domain.repository.ConfigurationRepository;
 import com.joblens.configuration.web.dto.response.ConfigurationResponse;
@@ -39,6 +40,7 @@ class ConfigurationServiceTest {
     private static final long SEARCH_PROCESS_ID = 7L;
     private static final AuthenticatedUser AUTHENTICATED_USER = new AuthenticatedUser(USER_ID, UUID.randomUUID());
     private static final UUID SEARCH_PROCESS_PUBLIC_ID = UUID.randomUUID();
+    private static final UUID CONFIGURATION_PUBLIC_ID = UUID.randomUUID();
     private static final String NAME = "Java Madrid";
     private static final String DESCRIPTION = "Senior backend roles";
     private static final String JOB_POSITION = "Backend developer";
@@ -168,8 +170,7 @@ class ConfigurationServiceTest {
     // Also covers another user's process: the lookup is scoped to the authenticated user's id.
     @Test
     void create_processNotFoundForUser_throwsSearchProcessForConfigurationNotFoundException() {
-        when(searchProcessApi.findOwnedSearchProcessIdByUser(SEARCH_PROCESS_PUBLIC_ID, USER_ID))
-                .thenReturn(Optional.empty());
+        givenProcessNotFound();
 
         assertThatThrownBy(() -> createWith(NAME, JOB_POSITION, DESCRIPTION, WorkMode.REMOTE))
                 .isInstanceOf(SearchProcessForConfigurationNotFoundException.class);
@@ -211,17 +212,62 @@ class ConfigurationServiceTest {
     // Also covers another user's process: the lookup is scoped to the authenticated user's id.
     @Test
     void list_processNotFoundForUser_throwsSearchProcessForConfigurationNotFoundException() {
-        when(searchProcessApi.findOwnedSearchProcessIdByUser(SEARCH_PROCESS_PUBLIC_ID, USER_ID))
-                .thenReturn(Optional.empty());
+        givenProcessNotFound();
 
         assertThatThrownBy(() -> configurationService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID))
                 .isInstanceOf(SearchProcessForConfigurationNotFoundException.class);
         verifyNoInteractions(configurationRepository);
     }
 
+    // get
+
+    @Test
+    void get_ownProcessConfiguration_returnsResponseWithAllFieldsMapped() {
+        givenOwnProcess();
+        Configuration configuration = new Configuration(SEARCH_PROCESS_ID, NAME, DESCRIPTION, JOB_POSITION,
+                EXCLUDED_KEYWORDS, TECHNOLOGIES, EXPERIENCE, LOCATION, WorkMode.REMOTE);
+        ReflectionTestUtils.setField(configuration, "createdAt", CREATED_AT);
+        when(configurationRepository.findByPublicIdAndSearchProcessId(configuration.getPublicId(), SEARCH_PROCESS_ID))
+                .thenReturn(Optional.of(configuration));
+
+        ConfigurationResponse response = configurationService.get(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID,
+                configuration.getPublicId());
+
+        assertThat(response).isEqualTo(new ConfigurationResponse(configuration.getPublicId(), NAME, DESCRIPTION,
+                JOB_POSITION, EXCLUDED_KEYWORDS, TECHNOLOGIES, EXPERIENCE, LOCATION, WorkMode.REMOTE, CREATED_AT));
+    }
+
+    // Also covers another user's process: the lookup is scoped to the authenticated user's id.
+    @Test
+    void get_processNotFoundForUser_throwsSearchProcessForConfigurationNotFoundException() {
+        givenProcessNotFound();
+
+        assertThatThrownBy(() -> configurationService.get(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID,
+                CONFIGURATION_PUBLIC_ID))
+                .isInstanceOf(SearchProcessForConfigurationNotFoundException.class);
+        verifyNoInteractions(configurationRepository);
+    }
+
+    // Also covers another process's configuration: the lookup is scoped to the search process's id.
+    @Test
+    void get_configurationNotFoundForProcess_throwsConfigurationNotFoundException() {
+        givenOwnProcess();
+        when(configurationRepository.findByPublicIdAndSearchProcessId(CONFIGURATION_PUBLIC_ID, SEARCH_PROCESS_ID))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> configurationService.get(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID,
+                CONFIGURATION_PUBLIC_ID))
+                .isInstanceOf(ConfigurationNotFoundException.class);
+    }
+
     private void givenOwnProcess() {
         when(searchProcessApi.findOwnedSearchProcessIdByUser(SEARCH_PROCESS_PUBLIC_ID, USER_ID))
                 .thenReturn(Optional.of(SEARCH_PROCESS_ID));
+    }
+
+    private void givenProcessNotFound() {
+        when(searchProcessApi.findOwnedSearchProcessIdByUser(SEARCH_PROCESS_PUBLIC_ID, USER_ID))
+                .thenReturn(Optional.empty());
     }
 
     private void givenOwnProcessAndSaveReturnsArgument() {
