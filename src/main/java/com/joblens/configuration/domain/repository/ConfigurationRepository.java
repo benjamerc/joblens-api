@@ -15,6 +15,8 @@ public interface ConfigurationRepository extends JpaRepository<Configuration, Lo
 
     List<Configuration> findBySearchProcessIdOrderByCreatedAtDesc(Long searchProcessId);
 
+    Optional<Configuration> findByPublicIdAndSearchProcessId(UUID publicId, Long searchProcessId);
+
     @Query("select c.id from Configuration c where c.publicId = :publicId and c.searchProcessId = :searchProcessId")
     Optional<Long> findIdByPublicIdAndSearchProcessId(@Param("publicId") UUID publicId,
                                                       @Param("searchProcessId") Long searchProcessId);

@@ -3,6 +3,7 @@ package com.joblens.configuration.domain.service;
 import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.configuration.domain.entity.Configuration;
 import com.joblens.configuration.domain.entity.WorkMode;
+import com.joblens.configuration.domain.exception.ConfigurationNotFoundException;
 import com.joblens.configuration.domain.exception.SearchProcessForConfigurationNotFoundException;
 import com.joblens.configuration.domain.repository.ConfigurationRepository;
 import com.joblens.configuration.web.dto.response.ConfigurationResponse;
@@ -47,6 +48,16 @@ public class ConfigurationService {
         return configurationRepository.findBySearchProcessIdOrderByCreatedAtDesc(searchProcessId).stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    public ConfigurationResponse get(AuthenticatedUser authenticatedUser, UUID searchProcessPublicId,
+                                     UUID configurationPublicId) {
+        Long searchProcessId = searchProcessApi
+                .findOwnedSearchProcessIdByUser(searchProcessPublicId, authenticatedUser.id())
+                .orElseThrow(SearchProcessForConfigurationNotFoundException::new);
+        return configurationRepository.findByPublicIdAndSearchProcessId(configurationPublicId, searchProcessId)
+                .map(this::toResponse)
+                .orElseThrow(ConfigurationNotFoundException::new);
     }
 
     private String normalizeOptional(String value) {

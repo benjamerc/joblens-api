@@ -42,4 +42,12 @@ public class ConfigurationController {
             @PathVariable UUID searchProcessPublicId) {
         return ResponseEntity.ok(configurationService.list(authenticatedUser, searchProcessPublicId));
     }
+
+    @GetMapping("/{configurationPublicId}")
+    public ResponseEntity<ConfigurationResponse> get(@AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+                                                     @PathVariable UUID searchProcessPublicId,
+                                                     @PathVariable UUID configurationPublicId) {
+        return ResponseEntity.ok(configurationService.get(authenticatedUser, searchProcessPublicId,
+                configurationPublicId));
+    }
 }
