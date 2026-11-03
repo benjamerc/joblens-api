@@ -148,6 +148,55 @@ class ConfigurationServiceTest {
     }
 
     @Test
+    void create_commaSeparatedFields_savesSameList() {
+        givenOwnProcessAndSaveReturnsArgument();
+
+        createWithCommaSeparatedFields("Java, Spring Boot, PostgreSQL");
+
+        assertSavedCommaSeparatedFields("Java, Spring Boot, PostgreSQL");
+    }
+
+    @Test
+    void create_commaSeparatedFieldsWithExtraSpaces_savesStrippedElementsJoinedWithCommaAndSpace() {
+        givenOwnProcessAndSaveReturnsArgument();
+
+        createWithCommaSeparatedFields("  Java ,Spring Boot  ,   PostgreSQL  ");
+
+        assertSavedCommaSeparatedFields("Java, Spring Boot, PostgreSQL");
+    }
+
+    @Test
+    void create_commaSeparatedFieldsWithEmptyElements_savesWithoutEmptyElements() {
+        givenOwnProcessAndSaveReturnsArgument();
+
+        createWithCommaSeparatedFields(",Java,, ,Python,");
+
+        assertSavedCommaSeparatedFields("Java, Python");
+    }
+
+    @Test
+    void create_commaSeparatedFieldsWithDuplicatesInDifferentCase_savesFirstOccurrencesInOriginalOrder() {
+        givenOwnProcessAndSaveReturnsArgument();
+
+        createWithCommaSeparatedFields("Java, spring boot, JAVA, Python, Spring Boot, java");
+
+        assertSavedCommaSeparatedFields("Java, spring boot, Python");
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "   ", ",", " , ,, "})
+    void create_commaSeparatedFieldsNullBlankOrOnlyCommas_savesNullFields(String value) {
+        givenOwnProcessAndSaveReturnsArgument();
+
+        ConfigurationResponse response = createWithCommaSeparatedFields(value);
+
+        assertSavedCommaSeparatedFields(null);
+        assertThat(response.excludedKeywords()).isNull();
+        assertThat(response.technologies()).isNull();
+    }
+
+    @Test
     void create_nullWorkMode_savesNullWorkMode() {
         givenOwnProcessAndSaveReturnsArgument();
 
@@ -278,6 +327,17 @@ class ConfigurationServiceTest {
     private ConfigurationResponse createWith(String name, String jobPosition, String description, WorkMode workMode) {
         return configurationService.create(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, name, description,
                 jobPosition, EXCLUDED_KEYWORDS, TECHNOLOGIES, EXPERIENCE, LOCATION, workMode);
+    }
+
+    private ConfigurationResponse createWithCommaSeparatedFields(String value) {
+        return configurationService.create(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, NAME, DESCRIPTION,
+                JOB_POSITION, value, value, EXPERIENCE, LOCATION, WorkMode.REMOTE);
+    }
+
+    private void assertSavedCommaSeparatedFields(String expected) {
+        Configuration saved = captureSavedConfiguration();
+        assertThat(saved.getExcludedKeywords()).isEqualTo(expected);
+        assertThat(saved.getTechnologies()).isEqualTo(expected);
     }
 
     private Configuration captureSavedConfiguration() {
