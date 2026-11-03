@@ -11,7 +11,11 @@ import com.joblens.searchprocess.api.SearchProcessApi;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -33,8 +37,8 @@ public class ConfigurationService {
                 name.strip(),
                 normalizeOptional(description),
                 jobPosition.strip(),
-                normalizeOptional(excludedKeywords),
-                normalizeOptional(technologies),
+                normalizeCsv(excludedKeywords),
+                normalizeCsv(technologies),
                 normalizeOptional(experience),
                 normalizeOptional(location),
                 workMode));
@@ -65,6 +69,21 @@ public class ConfigurationService {
             return null;
         }
         return value.strip();
+    }
+
+    private String normalizeCsv(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        Set<String> seenElements = new HashSet<>();
+        List<String> elements = new ArrayList<>();
+        for (String element : value.split(",")) {
+            String strippedElement = element.strip();
+            if (!strippedElement.isEmpty() && seenElements.add(strippedElement.toLowerCase(Locale.ROOT))) {
+                elements.add(strippedElement);
+            }
+        }
+        return elements.isEmpty() ? null : String.join(", ", elements);
     }
 
     private ConfigurationResponse toResponse(Configuration configuration) {
