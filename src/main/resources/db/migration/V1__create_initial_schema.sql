@@ -94,8 +94,7 @@ CREATE TABLE offer (
     job_platform VARCHAR(100) NOT NULL,
     advertiser VARCHAR(255) NOT NULL,
     publication_date TIMESTAMP WITH TIME ZONE NOT NULL,
-    created_at TIMESTAMP WITH TIME ZONE NOT NULL,
-    is_unread BOOLEAN NOT NULL DEFAULT TRUE
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL
 );
 
 CREATE TABLE search_process_offer (
@@ -104,6 +103,7 @@ CREATE TABLE search_process_offer (
     configuration_id BIGINT NOT NULL,
     score DECIMAL(5,2) NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    is_unread BOOLEAN NOT NULL DEFAULT TRUE,
     PRIMARY KEY (search_process_id, offer_id, configuration_id),
     CONSTRAINT fk_search_process_offer_search_process
         FOREIGN KEY (search_process_id) REFERENCES search_process (id),
