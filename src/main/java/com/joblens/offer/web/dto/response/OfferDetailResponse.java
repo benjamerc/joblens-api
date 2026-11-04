@@ -20,6 +20,8 @@ public record OfferDetailResponse(
         Instant publicationDate,
         Instant receivedAt,
         BigDecimal score,
-        boolean unread
+        boolean unread,
+        UUID configurationPublicId,
+        String configurationName
 ) {
 }

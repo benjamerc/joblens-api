@@ -1,5 +1,6 @@
 package com.joblens.offer.domain.service;
 
+import com.joblens.configuration.api.ConfigurationReference;
 import com.joblens.offer.domain.entity.Offer;
 import com.joblens.offer.domain.entity.SearchProcessOffer;
 import com.joblens.offer.domain.entity.WorkMode;
@@ -11,6 +12,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -28,11 +30,14 @@ class OfferMapperTest {
     private static final Instant OFFER_CREATED_AT = Instant.parse("2026-01-12T09:00:00Z");
     private static final Instant RECEIVED_AT = Instant.parse("2026-01-15T10:00:00Z");
     private static final BigDecimal SCORE = new BigDecimal("87.50");
+    private static final UUID CONFIGURATION_PUBLIC_ID = UUID.fromString("5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a");
+    private static final String CONFIGURATION_NAME = "Java Madrid";
 
     private final OfferMapper offerMapper = new OfferMapperImpl();
 
     private Offer offer;
     private SearchProcessOffer searchProcessOffer;
+    private ConfigurationReference configuration;
 
     @BeforeEach
     void setUp() {
@@ -43,11 +48,13 @@ class OfferMapperTest {
         searchProcessOffer = new SearchProcessOffer(7L, 11L, 13L, SCORE);
         ReflectionTestUtils.setField(searchProcessOffer, "createdAt", RECEIVED_AT);
         ReflectionTestUtils.setField(searchProcessOffer, "unread", false);
+
+        configuration = new ConfigurationReference(13L, CONFIGURATION_PUBLIC_ID, CONFIGURATION_NAME);
     }
 
     @Test
-    void toSummary_offerAndSearchProcessOffer_mapsAllFields() {
-        OfferSummaryResponse response = offerMapper.toSummary(offer, searchProcessOffer);
+    void toSummary_offerSearchProcessOfferAndConfiguration_mapsAllFields() {
+        OfferSummaryResponse response = offerMapper.toSummary(offer, searchProcessOffer, configuration);
 
         assertThat(response).isEqualTo(new OfferSummaryResponse(
                 offer.getPublicId(),
@@ -61,13 +68,24 @@ class OfferMapperTest {
                 PUBLICATION_DATE,
                 RECEIVED_AT,
                 SCORE,
-                false
+                false,
+                CONFIGURATION_PUBLIC_ID,
+                CONFIGURATION_NAME
         ));
     }
 
     @Test
-    void toDetail_offerAndSearchProcessOffer_mapsAllFields() {
-        OfferDetailResponse response = offerMapper.toDetail(offer, searchProcessOffer);
+    void toSummary_nullConfiguration_leavesConfigurationFieldsNull() {
+        OfferSummaryResponse response = offerMapper.toSummary(offer, searchProcessOffer, null);
+
+        assertThat(response.publicId()).isEqualTo(offer.getPublicId());
+        assertThat(response.configurationPublicId()).isNull();
+        assertThat(response.configurationName()).isNull();
+    }
+
+    @Test
+    void toDetail_offerSearchProcessOfferAndConfiguration_mapsAllFields() {
+        OfferDetailResponse response = offerMapper.toDetail(offer, searchProcessOffer, configuration);
 
         assertThat(response).isEqualTo(new OfferDetailResponse(
                 offer.getPublicId(),
@@ -83,7 +101,18 @@ class OfferMapperTest {
                 PUBLICATION_DATE,
                 RECEIVED_AT,
                 SCORE,
-                false
+                false,
+                CONFIGURATION_PUBLIC_ID,
+                CONFIGURATION_NAME
         ));
+    }
+
+    @Test
+    void toDetail_nullConfiguration_leavesConfigurationFieldsNull() {
+        OfferDetailResponse response = offerMapper.toDetail(offer, searchProcessOffer, null);
+
+        assertThat(response.publicId()).isEqualTo(offer.getPublicId());
+        assertThat(response.configurationPublicId()).isNull();
+        assertThat(response.configurationName()).isNull();
     }
 }

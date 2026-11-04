@@ -38,6 +38,7 @@ class OfferControllerTest {
 
     private static final UUID SEARCH_PROCESS_ID = UUID.fromString("9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d");
     private static final UUID OFFER_ID = UUID.fromString("3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f");
+    private static final UUID CONFIGURATION_ID = UUID.fromString("5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a");
     private static final String OFFERS_PATH = "/search-processes/" + SEARCH_PROCESS_ID + "/offers";
 
     @Autowired
@@ -63,10 +64,12 @@ class OfferControllerTest {
         when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID)).thenReturn(List.of(
                 new OfferSummaryResponse(OFFER_ID, "Java developer", "Java, Spring Boot, PostgreSQL", "3-5 years",
                         "Madrid", WorkMode.HYBRID, "LinkedIn", "Acme", Instant.parse("2026-01-05T08:00:00Z"),
-                        Instant.parse("2026-01-15T10:00:00Z"), new BigDecimal("87.50"), true),
+                        Instant.parse("2026-01-15T10:00:00Z"), new BigDecimal("87.50"), true, CONFIGURATION_ID,
+                        "Java Madrid"),
                 new OfferSummaryResponse(otherId, "Kotlin developer", "Kotlin", "1-3 years", "Barcelona",
                         WorkMode.REMOTE, "InfoJobs", "Globex", Instant.parse("2026-01-02T08:00:00Z"),
-                        Instant.parse("2026-01-10T08:00:00Z"), new BigDecimal("60.00"), false)));
+                        Instant.parse("2026-01-10T08:00:00Z"), new BigDecimal("60.00"), false, CONFIGURATION_ID,
+                        "Java Madrid")));
 
         mockMvc.perform(authenticated(get(OFFERS_PATH)))
                 .andExpect(status().isOk())
@@ -76,12 +79,16 @@ class OfferControllerTest {
                           "technologies": "Java, Spring Boot, PostgreSQL", "experience": "3-5 years",
                           "location": "Madrid", "workMode": "HYBRID", "jobPlatform": "LinkedIn",
                           "advertiser": "Acme", "publicationDate": "2026-01-05T08:00:00Z",
-                          "receivedAt": "2026-01-15T10:00:00Z", "score": 87.50, "unread": true},
+                          "receivedAt": "2026-01-15T10:00:00Z", "score": 87.50, "unread": true,
+                          "configurationPublicId": "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a",
+                          "configurationName": "Java Madrid"},
                          {"publicId": "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e", "title": "Kotlin developer",
                           "technologies": "Kotlin", "experience": "1-3 years", "location": "Barcelona",
                           "workMode": "REMOTE", "jobPlatform": "InfoJobs", "advertiser": "Globex",
                           "publicationDate": "2026-01-02T08:00:00Z", "receivedAt": "2026-01-10T08:00:00Z",
-                          "score": 60.00, "unread": false}]
+                          "score": 60.00, "unread": false,
+                          "configurationPublicId": "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a",
+                          "configurationName": "Java Madrid"}]
                         """, JsonCompareMode.STRICT));
     }
 
