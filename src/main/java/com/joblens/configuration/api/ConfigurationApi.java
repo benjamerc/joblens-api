@@ -1,6 +1,7 @@
 package com.joblens.configuration.api;
 
 import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -25,4 +26,11 @@ public interface ConfigurationApi {
      * Finds the public id of the configuration with the given internal id. Empty when it does not exist.
      */
     Optional<UUID> findPublicIdById(Long configurationId);
+
+    /**
+     * Finds the references of the configurations with the given internal ids in one query, keyed by
+     * id. Ids that do not exist are absent from the map. Empty, without querying, when the
+     * collection is empty.
+     */
+    Map<Long, ConfigurationReference> findReferencesByIds(Collection<Long> configurationIds);
 }

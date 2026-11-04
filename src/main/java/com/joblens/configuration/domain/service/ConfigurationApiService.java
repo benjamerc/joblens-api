@@ -1,14 +1,18 @@
 package com.joblens.configuration.domain.service;
 
 import com.joblens.configuration.api.ConfigurationApi;
+import com.joblens.configuration.api.ConfigurationReference;
 import com.joblens.configuration.domain.repository.ConfigurationRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * Implementation of ConfigurationApi, the entry point other modules use to query configurations.
@@ -38,5 +42,14 @@ public class ConfigurationApiService implements ConfigurationApi {
     @Override
     public Optional<UUID> findPublicIdById(Long configurationId) {
         return configurationRepository.findPublicIdById(configurationId);
+    }
+
+    @Override
+    public Map<Long, ConfigurationReference> findReferencesByIds(Collection<Long> configurationIds) {
+        if (configurationIds.isEmpty()) {
+            return Map.of();
+        }
+        return configurationRepository.findReferencesByIds(configurationIds).stream()
+                .collect(Collectors.toMap(ConfigurationReference::id, Function.identity()));
     }
 }

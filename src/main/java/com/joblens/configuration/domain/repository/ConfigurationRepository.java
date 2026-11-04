@@ -1,5 +1,6 @@
 package com.joblens.configuration.domain.repository;
 
+import com.joblens.configuration.api.ConfigurationReference;
 import com.joblens.configuration.domain.entity.Configuration;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -23,6 +24,13 @@ public interface ConfigurationRepository extends JpaRepository<Configuration, Lo
 
     @Query("select c.publicId from Configuration c where c.id = :id")
     Optional<UUID> findPublicIdById(@Param("id") Long id);
+
+    @Query("""
+            select new com.joblens.configuration.api.ConfigurationReference(c.id, c.publicId, c.name)
+            from Configuration c
+            where c.id in :ids
+            """)
+    List<ConfigurationReference> findReferencesByIds(@Param("ids") Collection<Long> ids);
 
     @Modifying(flushAutomatically = true)
     @Query("delete from Configuration c where c.searchProcessId in :searchProcessIds")
