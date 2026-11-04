@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-JobLens is a Spring Boot 4.1 REST backend (Java 21, Maven) that stores its data in PostgreSQL. Users create job-search processes with search configurations. Job offers are collected and scored against each configuration. On request, a user can also get an AI analysis of an offer based on the process's active configuration and, if the process has a CV associated, the CV as well. The project is in an early stage: the full database schema exists, and the `authentication`, `cv`, `searchprocess` and `configuration` modules are implemented and tested. `offer` is in progress (entities, response DTOs, mapper and the list endpoint `GET /search-processes/{searchProcessPublicId}/offers`). `evaluation` and `analysis` are still pending.
+JobLens is a Spring Boot 4.1 REST backend (Java 21, Maven) that stores its data in PostgreSQL. Users create job-search processes with search configurations. Job offers are collected and scored against each configuration. On request, a user can also get an AI analysis of an offer based on the process's active configuration and, if the process has a CV associated, the CV as well. The project is in an early stage: the full database schema exists, and the `authentication`, `cv`, `searchprocess` and `configuration` modules are implemented and tested. `offer` is in progress (entities, response DTOs, the MapStruct mapper and the list endpoint `GET /search-processes/{searchProcessPublicId}/offers`, which shows for each offer the configuration (publicId and name) it was evaluated with, read through `ConfigurationApi.findReferencesByIds` in one call per list). `evaluation` and `analysis` are still pending.
 
 ## Commands
 
@@ -79,7 +79,7 @@ Relationships:
 - Keep the number of Spring contexts low (9 now: 1 flow, 1 JPA slice, 7 `@WebMvcTest`). Reuse the composed annotations; a new context configuration needs a reason.
 - Avoid `verify` calls that only repeat a stub with the same arguments. Keep `verify` for void calls, `never()`, order and captured arguments, and when it is the only visible statement of what the test checks (for example `AuthServiceTest.login_mixedCaseEmailWithSpaces_looksUpNormalizedEmail`).
 - A new or tightened test must be proven with a mutant: temporarily break the production behavior it targets and confirm the test fails, then restore the code exactly.
-- Four test files use CRLF line endings (`ConfigurationControllerTest`, `SearchProcessFlowIntegrationTest`, `SearchProcessRepositoryTest`, `SearchProcessServiceTest`). Preserve them when editing.
+- Line endings: git's index stores LF (`core.autocrlf=true`), but working-tree files mix CRLF and LF. Preserve each file's line endings when editing.
 
 ## Git
 
