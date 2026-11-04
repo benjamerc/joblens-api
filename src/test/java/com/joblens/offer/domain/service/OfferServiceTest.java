@@ -6,9 +6,12 @@ import com.joblens.configuration.api.ConfigurationReference;
 import com.joblens.offer.domain.entity.Offer;
 import com.joblens.offer.domain.entity.SearchProcessOffer;
 import com.joblens.offer.domain.entity.WorkMode;
+import com.joblens.offer.domain.exception.OfferNotFoundException;
 import com.joblens.offer.domain.exception.SearchProcessForOfferNotFoundException;
 import com.joblens.offer.domain.repository.SearchProcessOfferRepository;
 import com.joblens.offer.domain.repository.SearchProcessOfferRow;
+import com.joblens.offer.web.dto.response.OfferDetailResponse;
+import com.joblens.offer.web.dto.response.OfferEvaluationResponse;
 import com.joblens.offer.web.dto.response.OfferSummaryResponse;
 import com.joblens.searchprocess.api.SearchProcessApi;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +44,7 @@ class OfferServiceTest {
 
     private static final long USER_ID = 42L;
     private static final long SEARCH_PROCESS_ID = 7L;
+    private static final long OFFER_ID = 11L;
     private static final AuthenticatedUser AUTHENTICATED_USER = new AuthenticatedUser(USER_ID, UUID.randomUUID());
     private static final UUID SEARCH_PROCESS_PUBLIC_ID = UUID.randomUUID();
     private static final String TECHNOLOGIES = "Java, Spring Boot, PostgreSQL";
@@ -157,6 +161,109 @@ class OfferServiceTest {
         verifyNoInteractions(searchProcessOfferRepository);
     }
 
+    // get
+
+    @Test
+    void get_offerWithSeveralEvaluations_returnsCurrentEvaluationAndHistoryNewestFirst() {
+        givenOwnProcess();
+        Offer offer = newOffer("Java developer", OFFER_ID);
+        SearchProcessOfferRow current = row(offer, OFFER_ID, 4L, new BigDecimal("90.00"), RECEIVED_AT);
+        SearchProcessOfferRow older = row(offer, OFFER_ID, 3L, new BigDecimal("60.00"),
+                Instant.parse("2026-01-10T08:00:00Z"));
+        givenEvaluations(current, older);
+        when(configurationApi.findReferencesByIds(any()))
+                .thenReturn(Map.of(3L, JAVA_CONFIGURATION, 4L, KOTLIN_CONFIGURATION));
+
+        OfferDetailResponse response = offerService.get(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID,
+                offer.getPublicId());
+
+        assertThat(response).isEqualTo(new OfferDetailResponse(offer.getPublicId(), "Java developer", "Description",
+                "https://jobs.example.com/" + OFFER_ID, TECHNOLOGIES, EXPERIENCE, LOCATION, WorkMode.REMOTE,
+                JOB_PLATFORM, ADVERTISER, PUBLICATION_DATE, RECEIVED_AT, new BigDecimal("90.00"), false,
+                KOTLIN_CONFIGURATION.publicId(), "Kotlin Madrid", List.of(
+                        new OfferEvaluationResponse(KOTLIN_CONFIGURATION.publicId(), "Kotlin Madrid",
+                                new BigDecimal("90.00"), RECEIVED_AT),
+                        new OfferEvaluationResponse(JAVA_CONFIGURATION.publicId(), "Java Madrid",
+                                new BigDecimal("60.00"), Instant.parse("2026-01-10T08:00:00Z")))));
+    }
+
+    @Test
+    void get_unreadEvaluations_marksOnlyCurrentEvaluationAsRead() {
+        givenOwnProcess();
+        Offer offer = newOffer("Java developer", OFFER_ID);
+        SearchProcessOfferRow current = row(offer, OFFER_ID, 4L, new BigDecimal("90.00"), RECEIVED_AT);
+        SearchProcessOfferRow older = row(offer, OFFER_ID, 3L, new BigDecimal("60.00"),
+                Instant.parse("2026-01-10T08:00:00Z"));
+        givenEvaluations(current, older);
+
+        OfferDetailResponse response = offerService.get(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID,
+                offer.getPublicId());
+
+        assertThat(current.searchProcessOffer().isUnread()).isFalse();
+        assertThat(older.searchProcessOffer().isUnread()).isTrue();
+        assertThat(response.unread()).isFalse();
+    }
+
+    @Test
+    void get_currentEvaluationAlreadyRead_staysRead() {
+        givenOwnProcess();
+        Offer offer = newOffer("Java developer", OFFER_ID);
+        SearchProcessOfferRow current = row(offer, OFFER_ID, 4L, new BigDecimal("90.00"), RECEIVED_AT);
+        ReflectionTestUtils.setField(current.searchProcessOffer(), "unread", false);
+        givenEvaluations(current);
+
+        OfferDetailResponse response = offerService.get(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID,
+                offer.getPublicId());
+
+        assertThat(current.searchProcessOffer().isUnread()).isFalse();
+        assertThat(response.unread()).isFalse();
+    }
+
+    @Test
+    void get_evaluationsFromSeveralConfigurations_looksUpDistinctIdsOnce() {
+        givenOwnProcess();
+        Offer offer = newOffer("Java developer", OFFER_ID);
+        givenEvaluations(
+                row(offer, OFFER_ID, 4L, new BigDecimal("90.00"), RECEIVED_AT),
+                row(offer, OFFER_ID, 3L, new BigDecimal("70.00"), Instant.parse("2026-01-12T08:00:00Z")),
+                row(offer, OFFER_ID, 5L, new BigDecimal("60.00"), Instant.parse("2026-01-10T08:00:00Z")));
+
+        offerService.get(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, offer.getPublicId());
+
+        // A single verify with a captor fails if the api is called more than once (for example, once per row).
+        verify(configurationApi).findReferencesByIds(configurationIdsCaptor.capture());
+        assertThat(configurationIdsCaptor.getValue()).containsExactlyInAnyOrder(3L, 4L, 5L);
+    }
+
+    // Also covers an offer of another process: the lookup is scoped to the search process's id.
+    @Test
+    void get_offerNotFoundForProcess_throwsOfferNotFoundException() {
+        givenOwnProcess();
+        UUID offerPublicId = UUID.randomUUID();
+        when(searchProcessOfferRepository.findAllBySearchProcessIdAndOfferPublicIdOrderByCreatedAtDesc(
+                SEARCH_PROCESS_ID, offerPublicId))
+                .thenReturn(List.of());
+
+        assertThatThrownBy(() -> offerService.get(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, offerPublicId))
+                .isInstanceOf(OfferNotFoundException.class);
+    }
+
+    // Also covers another user's process: the lookup is scoped to the authenticated user's id.
+    @Test
+    void get_processNotFoundForUser_throwsSearchProcessForOfferNotFoundException() {
+        givenProcessNotFound();
+
+        assertThatThrownBy(() -> offerService.get(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, UUID.randomUUID()))
+                .isInstanceOf(SearchProcessForOfferNotFoundException.class);
+        verifyNoInteractions(searchProcessOfferRepository);
+    }
+
+    private void givenEvaluations(SearchProcessOfferRow... rows) {
+        when(searchProcessOfferRepository.findAllBySearchProcessIdAndOfferPublicIdOrderByCreatedAtDesc(
+                SEARCH_PROCESS_ID, rows[0].offer().getPublicId()))
+                .thenReturn(List.of(rows));
+    }
+
     private void givenOwnProcess() {
         when(searchProcessApi.findOwnedSearchProcessIdByUser(SEARCH_PROCESS_PUBLIC_ID, USER_ID))
                 .thenReturn(Optional.of(SEARCH_PROCESS_ID));
@@ -169,11 +276,19 @@ class OfferServiceTest {
 
     private SearchProcessOfferRow row(String title, Long offerId, Long configurationId, BigDecimal score,
                                       Instant receivedAt) {
-        Offer offer = new Offer(title, "Description", "https://jobs.example.com/" + offerId, TECHNOLOGIES,
-                EXPERIENCE, LOCATION, WorkMode.REMOTE, JOB_PLATFORM, ADVERTISER, PUBLICATION_DATE);
+        return row(newOffer(title, offerId), offerId, configurationId, score, receivedAt);
+    }
+
+    private SearchProcessOfferRow row(Offer offer, Long offerId, Long configurationId, BigDecimal score,
+                                      Instant receivedAt) {
         SearchProcessOffer searchProcessOffer =
                 new SearchProcessOffer(SEARCH_PROCESS_ID, offerId, configurationId, score);
         ReflectionTestUtils.setField(searchProcessOffer, "createdAt", receivedAt);
         return new SearchProcessOfferRow(offer, searchProcessOffer);
+    }
+
+    private Offer newOffer(String title, Long offerId) {
+        return new Offer(title, "Description", "https://jobs.example.com/" + offerId, TECHNOLOGIES,
+                EXPERIENCE, LOCATION, WorkMode.REMOTE, JOB_PLATFORM, ADVERTISER, PUBLICATION_DATE);
     }
 }

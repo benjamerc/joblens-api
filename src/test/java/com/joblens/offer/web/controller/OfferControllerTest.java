@@ -2,8 +2,11 @@ package com.joblens.offer.web.controller;
 
 import com.joblens.authentication.api.AccessTokenAuthenticator;
 import com.joblens.offer.domain.entity.WorkMode;
+import com.joblens.offer.domain.exception.OfferNotFoundException;
 import com.joblens.offer.domain.exception.SearchProcessForOfferNotFoundException;
 import com.joblens.offer.domain.service.OfferService;
+import com.joblens.offer.web.dto.response.OfferDetailResponse;
+import com.joblens.offer.web.dto.response.OfferEvaluationResponse;
 import com.joblens.offer.web.dto.response.OfferSummaryResponse;
 import com.joblens.support.ImportWebSecurity;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +43,7 @@ class OfferControllerTest {
     private static final UUID OFFER_ID = UUID.fromString("3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f");
     private static final UUID CONFIGURATION_ID = UUID.fromString("5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a");
     private static final String OFFERS_PATH = "/search-processes/" + SEARCH_PROCESS_ID + "/offers";
+    private static final String OFFER_PATH = OFFERS_PATH + "/" + OFFER_ID;
 
     @Autowired
     private MockMvc mockMvc;
@@ -123,6 +127,81 @@ class OfferControllerTest {
     @Test
     void list_missingToken_returns401AccessTokenInvalid() throws Exception {
         expectUnauthorized(mockMvc.perform(get(OFFERS_PATH)), OFFERS_PATH);
+
+        verifyNoInteractions(offerService);
+    }
+
+    // get
+
+    // STRICT comparison also fails on extra fields, so internal ids must be absent from the offer and evaluations.
+    @Test
+    void get_ownProcessAndOffer_returns200WithOfferDetailAndEvaluations() throws Exception {
+        UUID olderConfigurationId = UUID.fromString("7e8f9a0b-1c2d-4e3f-9a4b-5c6d7e8f9a0b");
+        when(offerService.get(AUTHENTICATED_USER, SEARCH_PROCESS_ID, OFFER_ID)).thenReturn(
+                new OfferDetailResponse(OFFER_ID, "Java developer", "Build REST APIs",
+                        "https://jobs.example.com/offers/123", "Java, Spring Boot, PostgreSQL", "3-5 years",
+                        "Madrid", WorkMode.HYBRID, "LinkedIn", "Acme", Instant.parse("2026-01-05T08:00:00Z"),
+                        Instant.parse("2026-01-15T10:00:00Z"), new BigDecimal("87.50"), false, CONFIGURATION_ID,
+                        "Java Madrid", List.of(
+                                new OfferEvaluationResponse(CONFIGURATION_ID, "Java Madrid", new BigDecimal("87.50"),
+                                        Instant.parse("2026-01-15T10:00:00Z")),
+                                new OfferEvaluationResponse(olderConfigurationId, "Java Remote",
+                                        new BigDecimal("60.00"), Instant.parse("2026-01-10T08:00:00Z")))));
+
+        mockMvc.perform(authenticated(get(OFFER_PATH)))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(content().json("""
+                        {"publicId": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f", "title": "Java developer",
+                         "description": "Build REST APIs", "url": "https://jobs.example.com/offers/123",
+                         "technologies": "Java, Spring Boot, PostgreSQL", "experience": "3-5 years",
+                         "location": "Madrid", "workMode": "HYBRID", "jobPlatform": "LinkedIn",
+                         "advertiser": "Acme", "publicationDate": "2026-01-05T08:00:00Z",
+                         "receivedAt": "2026-01-15T10:00:00Z", "score": 87.50, "unread": false,
+                         "configurationPublicId": "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a",
+                         "configurationName": "Java Madrid",
+                         "evaluations": [
+                             {"configurationPublicId": "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a",
+                              "configurationName": "Java Madrid", "score": 87.50,
+                              "evaluatedAt": "2026-01-15T10:00:00Z"},
+                             {"configurationPublicId": "7e8f9a0b-1c2d-4e3f-9a4b-5c6d7e8f9a0b",
+                              "configurationName": "Java Remote", "score": 60.00,
+                              "evaluatedAt": "2026-01-10T08:00:00Z"}]}
+                        """, JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void get_invalidOfferPublicId_returns400InvalidRequestParameter() throws Exception {
+        String path = OFFERS_PATH + "/not-a-uuid";
+
+        expectError(mockMvc.perform(authenticated(get(path))), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", path);
+
+        verifyNoInteractions(offerService);
+    }
+
+    @Test
+    void get_processNotFound_returns404SearchProcessNotFound() throws Exception {
+        when(offerService.get(AUTHENTICATED_USER, SEARCH_PROCESS_ID, OFFER_ID))
+                .thenThrow(new SearchProcessForOfferNotFoundException());
+
+        expectError(mockMvc.perform(authenticated(get(OFFER_PATH))), 404,
+                "SEARCH_PROCESS_NOT_FOUND", "Search process not found", OFFER_PATH);
+    }
+
+    // Also covers an offer not linked to this process: the service reports both cases with the same exception.
+    @Test
+    void get_offerNotFound_returns404OfferNotFound() throws Exception {
+        when(offerService.get(AUTHENTICATED_USER, SEARCH_PROCESS_ID, OFFER_ID))
+                .thenThrow(new OfferNotFoundException());
+
+        expectError(mockMvc.perform(authenticated(get(OFFER_PATH))), 404,
+                "OFFER_NOT_FOUND", "Offer not found", OFFER_PATH);
+    }
+
+    @Test
+    void get_missingToken_returns401AccessTokenInvalid() throws Exception {
+        expectUnauthorized(mockMvc.perform(get(OFFER_PATH)), OFFER_PATH);
 
         verifyNoInteractions(offerService);
     }
