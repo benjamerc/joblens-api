@@ -1,5 +1,6 @@
 package com.joblens.configuration.domain.repository;
 
+import com.joblens.configuration.api.ConfigurationReference;
 import com.joblens.configuration.domain.entity.Configuration;
 import com.joblens.configuration.domain.entity.WorkMode;
 import com.joblens.support.JpaSliceTest;
@@ -132,6 +133,32 @@ class ConfigurationRepositoryTest {
         persistConfiguration(searchProcessId, "Java Madrid");
 
         assertThat(configurationRepository.findPublicIdById(-1L)).isEmpty();
+    }
+
+    // findReferencesByIds
+
+    @Test
+    void findReferencesByIds_severalConfigurations_returnsOnlyRequestedReferences() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        Configuration java = persistConfiguration(searchProcessId, "Java Madrid");
+        Configuration kotlin = persistConfiguration(searchProcessId, "Kotlin Madrid");
+        persistConfiguration(searchProcessId, "Python Madrid");
+        entityManager.clear();
+
+        assertThat(configurationRepository.findReferencesByIds(List.of(java.getId(), kotlin.getId(), -1L)))
+                .containsExactlyInAnyOrder(
+                        new ConfigurationReference(java.getId(), java.getPublicId(), "Java Madrid"),
+                        new ConfigurationReference(kotlin.getId(), kotlin.getPublicId(), "Kotlin Madrid"));
+    }
+
+    @Test
+    void findReferencesByIds_emptyCollection_returnsEmptyList() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        persistConfiguration(searchProcessId, "Java Madrid");
+
+        assertThat(configurationRepository.findReferencesByIds(List.of())).isEmpty();
     }
 
     // deleteAllBySearchProcessIds
