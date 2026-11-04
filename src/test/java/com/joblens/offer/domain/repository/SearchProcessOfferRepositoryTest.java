@@ -1,0 +1,235 @@
+package com.joblens.offer.domain.repository;
+
+import com.joblens.offer.domain.entity.Offer;
+import com.joblens.offer.domain.entity.SearchProcessOffer;
+import com.joblens.offer.domain.entity.WorkMode;
+import com.joblens.support.JpaSliceTest;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import static com.joblens.support.SqlFixtures.persistUser;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
+
+@JpaSliceTest
+class SearchProcessOfferRepositoryTest {
+
+    private static final BigDecimal SCORE = new BigDecimal("75.00");
+
+    @Autowired
+    private SearchProcessOfferRepository searchProcessOfferRepository;
+
+    @Autowired
+    private TestEntityManager entityManager;
+
+    // findLatestBySearchProcessIdOrderByCreatedAtDesc
+
+    @Test
+    void findLatestBySearchProcessIdOrderByCreatedAtDesc_rowsOfSeveralProcesses_returnsOnlyThatProcessRows() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        Long otherSearchProcessId = persistSearchProcess(owner, "Frontend jobs");
+        Long configurationId = persistConfiguration(searchProcessId);
+        Long otherConfigurationId = persistConfiguration(otherSearchProcessId);
+        Offer javaOffer = persistOffer("Java developer");
+        Offer reactOffer = persistOffer("React developer");
+        persistSearchProcessOffer(searchProcessId, javaOffer.getId(), configurationId, SCORE);
+        persistSearchProcessOffer(otherSearchProcessId, reactOffer.getId(), otherConfigurationId, SCORE);
+        persistSearchProcessOffer(otherSearchProcessId, javaOffer.getId(), otherConfigurationId, SCORE);
+        entityManager.clear();
+
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId))
+                .extracting(row -> row.searchProcessOffer().getId().getSearchProcessId(), row -> row.offer().getTitle())
+                .containsExactly(tuple(searchProcessId, "Java developer"));
+    }
+
+    @Test
+    void findLatestBySearchProcessIdOrderByCreatedAtDesc_offersWithDifferentCreatedAt_returnsNewestFirst() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        Long configurationId = persistConfiguration(searchProcessId);
+        Offer newest = persistOffer("Newest");
+        Offer oldest = persistOffer("Oldest");
+        Offer middle = persistOffer("Middle");
+        SearchProcessOffer newestRow = persistSearchProcessOffer(searchProcessId, newest.getId(), configurationId, SCORE);
+        SearchProcessOffer oldestRow = persistSearchProcessOffer(searchProcessId, oldest.getId(), configurationId, SCORE);
+        SearchProcessOffer middleRow = persistSearchProcessOffer(searchProcessId, middle.getId(), configurationId, SCORE);
+        // Fixed timestamps that disagree with the offer id order, so the result depends only on created_at.
+        setCreatedAt(newestRow, Instant.parse("2026-01-03T00:00:00Z"));
+        setCreatedAt(oldestRow, Instant.parse("2026-01-01T00:00:00Z"));
+        setCreatedAt(middleRow, Instant.parse("2026-01-02T00:00:00Z"));
+        entityManager.clear();
+
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId))
+                .extracting(row -> row.offer().getTitle())
+                .containsExactly("Newest", "Middle", "Oldest");
+    }
+
+    @Test
+    void findLatestBySearchProcessIdOrderByCreatedAtDesc_offersWithSameCreatedAt_ordersByOfferIdDesc() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        Long configurationId = persistConfiguration(searchProcessId);
+        Offer first = persistOffer("First");
+        Offer second = persistOffer("Second");
+        SearchProcessOffer firstRow = persistSearchProcessOffer(searchProcessId, first.getId(), configurationId, SCORE);
+        SearchProcessOffer secondRow = persistSearchProcessOffer(searchProcessId, second.getId(), configurationId, SCORE);
+        Instant sameCreatedAt = Instant.parse("2026-01-01T00:00:00Z");
+        setCreatedAt(firstRow, sameCreatedAt);
+        setCreatedAt(secondRow, sameCreatedAt);
+        entityManager.clear();
+
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId))
+                .extracting(row -> row.offer().getId())
+                .containsExactly(second.getId(), first.getId());
+    }
+
+    @Test
+    void findLatestBySearchProcessIdOrderByCreatedAtDesc_offerEvaluatedBySeveralConfigurations_returnsOfferOnceWithLatestRow() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        Long olderConfigurationId = persistConfiguration(searchProcessId);
+        Long newerConfigurationId = persistConfiguration(searchProcessId);
+        Offer offer = persistOffer("Java developer");
+        SearchProcessOffer newerRow = persistSearchProcessOffer(searchProcessId, offer.getId(), newerConfigurationId,
+                new BigDecimal("90.00"));
+        SearchProcessOffer olderRow = persistSearchProcessOffer(searchProcessId, offer.getId(), olderConfigurationId,
+                new BigDecimal("60.00"));
+        setCreatedAt(newerRow, Instant.parse("2026-01-02T00:00:00Z"));
+        setCreatedAt(olderRow, Instant.parse("2026-01-01T00:00:00Z"));
+        entityManager.clear();
+
+        List<SearchProcessOfferRow> rows =
+                searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId);
+
+        assertThat(rows).hasSize(1);
+        SearchProcessOffer row = rows.getFirst().searchProcessOffer();
+        assertThat(row.getId().getConfigurationId()).isEqualTo(newerConfigurationId);
+        assertThat(row.getScore()).isEqualByComparingTo("90.00");
+        assertThat(row.getCreatedAt()).isEqualTo(Instant.parse("2026-01-02T00:00:00Z"));
+    }
+
+    @Test
+    void findLatestBySearchProcessIdOrderByCreatedAtDesc_offerRowsWithSameCreatedAt_returnsOfferOnceWithHigherConfigurationId() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        Long lowerConfigurationId = persistConfiguration(searchProcessId);
+        Long higherConfigurationId = persistConfiguration(searchProcessId);
+        Offer offer = persistOffer("Java developer");
+        // The higher configuration id is inserted first, so the result does not depend on insertion order.
+        SearchProcessOffer higherRow = persistSearchProcessOffer(searchProcessId, offer.getId(), higherConfigurationId,
+                new BigDecimal("90.00"));
+        SearchProcessOffer lowerRow = persistSearchProcessOffer(searchProcessId, offer.getId(), lowerConfigurationId,
+                new BigDecimal("60.00"));
+        Instant sameCreatedAt = Instant.parse("2026-01-01T00:00:00Z");
+        setCreatedAt(higherRow, sameCreatedAt);
+        setCreatedAt(lowerRow, sameCreatedAt);
+        entityManager.clear();
+
+        List<SearchProcessOfferRow> rows =
+                searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId);
+
+        assertThat(rows).hasSize(1);
+        SearchProcessOffer row = rows.getFirst().searchProcessOffer();
+        assertThat(row.getId().getConfigurationId()).isEqualTo(higherConfigurationId);
+        assertThat(row.getScore()).isEqualByComparingTo("90.00");
+    }
+
+    @Test
+    void findLatestBySearchProcessIdOrderByCreatedAtDesc_noOffers_returnsEmptyList() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId))
+                .isEmpty();
+    }
+
+    @Test
+    void findLatestBySearchProcessIdOrderByCreatedAtDesc_offerRow_returnsOfferAndSearchProcessOffer() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        Long configurationId = persistConfiguration(searchProcessId);
+        Offer offer = persistOffer("Java developer");
+        SearchProcessOffer searchProcessOffer = persistSearchProcessOffer(searchProcessId, offer.getId(),
+                configurationId, new BigDecimal("87.50"));
+        // Read rows are stored with is_unread = false; the default is true.
+        markAsRead(searchProcessOffer);
+        entityManager.clear();
+
+        List<SearchProcessOfferRow> rows =
+                searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId);
+
+        assertThat(rows).hasSize(1);
+        SearchProcessOfferRow row = rows.getFirst();
+        assertThat(row.offer().getPublicId()).isEqualTo(offer.getPublicId());
+        assertThat(row.offer().getTitle()).isEqualTo("Java developer");
+        assertThat(row.searchProcessOffer().getScore()).isEqualByComparingTo("87.50");
+        assertThat(row.searchProcessOffer().isUnread()).isFalse();
+    }
+
+    // Inserted with SQL so this module's tests don't depend on the searchprocess module's SearchProcess entity.
+    private Long persistSearchProcess(Long userId, String name) {
+        Number id = (Number) entityManager.getEntityManager()
+                .createNativeQuery("""
+                        insert into search_process (public_id, name, status, user_account_id, created_at, updated_at)
+                        values (:publicId, :name, 'ACTIVE', :userId, now(), now())
+                        returning id""")
+                .setParameter("publicId", UUID.randomUUID())
+                .setParameter("name", name)
+                .setParameter("userId", userId)
+                .getSingleResult();
+        return id.longValue();
+    }
+
+    // Inserted with SQL so this module's tests don't depend on the configuration module's Configuration entity.
+    private Long persistConfiguration(Long searchProcessId) {
+        Number id = (Number) entityManager.getEntityManager()
+                .createNativeQuery("""
+                        insert into configuration (public_id, name, job_position, search_process_id, created_at)
+                        values (:publicId, 'Backend search', 'Java developer', :searchProcessId, now())
+                        returning id""")
+                .setParameter("publicId", UUID.randomUUID())
+                .setParameter("searchProcessId", searchProcessId)
+                .getSingleResult();
+        return id.longValue();
+    }
+
+    private Offer persistOffer(String title) {
+        return entityManager.persistAndFlush(new Offer(title, "Description",
+                "https://jobs.example.com/" + UUID.randomUUID(),
+                "Java, Spring Boot", "3-5 years", "Madrid", WorkMode.REMOTE, "LinkedIn", "Acme",
+                Instant.parse("2025-12-01T00:00:00Z")));
+    }
+
+    private SearchProcessOffer persistSearchProcessOffer(Long searchProcessId, Long offerId, Long configurationId,
+                                                         BigDecimal score) {
+        return entityManager.persistAndFlush(new SearchProcessOffer(searchProcessId, offerId, configurationId, score));
+    }
+
+    // SqlFixtures.setCreatedAt filters by id; search_process_offer has a composite primary key instead.
+    private void setCreatedAt(SearchProcessOffer searchProcessOffer, Instant createdAt) {
+        updateByCompositeId(searchProcessOffer, "created_at = :value", createdAt);
+    }
+
+    private void markAsRead(SearchProcessOffer searchProcessOffer) {
+        updateByCompositeId(searchProcessOffer, "is_unread = :value", false);
+    }
+
+    private void updateByCompositeId(SearchProcessOffer searchProcessOffer, String assignment, Object value) {
+        entityManager.getEntityManager()
+                .createNativeQuery("update search_process_offer set " + assignment
+                        + " where search_process_id = :searchProcessId and offer_id = :offerId"
+                        + " and configuration_id = :configurationId")
+                .setParameter("value", value)
+                .setParameter("searchProcessId", searchProcessOffer.getId().getSearchProcessId())
+                .setParameter("offerId", searchProcessOffer.getId().getOfferId())
+                .setParameter("configurationId", searchProcessOffer.getId().getConfigurationId())
+                .executeUpdate();
+    }
+}
