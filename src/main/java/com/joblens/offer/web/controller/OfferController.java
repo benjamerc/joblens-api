@@ -2,6 +2,7 @@ package com.joblens.offer.web.controller;
 
 import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.offer.domain.service.OfferService;
+import com.joblens.offer.web.dto.response.OfferDetailResponse;
 import com.joblens.offer.web.dto.response.OfferSummaryResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -26,5 +27,12 @@ public class OfferController {
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @PathVariable UUID searchProcessPublicId) {
         return ResponseEntity.ok(offerService.list(authenticatedUser, searchProcessPublicId));
+    }
+
+    @GetMapping("/{offerPublicId}")
+    public ResponseEntity<OfferDetailResponse> get(@AuthenticationPrincipal AuthenticatedUser authenticatedUser,
+                                                   @PathVariable UUID searchProcessPublicId,
+                                                   @PathVariable UUID offerPublicId) {
+        return ResponseEntity.ok(offerService.get(authenticatedUser, searchProcessPublicId, offerPublicId));
     }
 }

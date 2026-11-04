@@ -34,6 +34,7 @@ public enum ErrorCode {
     CV_NOT_FOUND(HttpStatus.NOT_FOUND, "CV not found"),
     SEARCH_PROCESS_NOT_FOUND(HttpStatus.NOT_FOUND, "Search process not found"),
     CONFIGURATION_NOT_FOUND(HttpStatus.NOT_FOUND, "Configuration not found"),
+    OFFER_NOT_FOUND(HttpStatus.NOT_FOUND, "Offer not found"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error. Please try again later");
 
     private final HttpStatus status;

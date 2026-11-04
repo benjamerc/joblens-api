@@ -4,6 +4,7 @@ import com.joblens.offer.domain.entity.WorkMode;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 public record OfferDetailResponse(
@@ -22,6 +23,7 @@ public record OfferDetailResponse(
         BigDecimal score,
         boolean unread,
         UUID configurationPublicId,
-        String configurationName
+        String configurationName,
+        List<OfferEvaluationResponse> evaluations
 ) {
 }

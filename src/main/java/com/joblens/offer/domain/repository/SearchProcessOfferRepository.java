@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.UUID;
 
 public interface SearchProcessOfferRepository extends JpaRepository<SearchProcessOffer, SearchProcessOfferId> {
 
@@ -33,4 +34,19 @@ public interface SearchProcessOfferRepository extends JpaRepository<SearchProces
             """)
     List<SearchProcessOfferRow> findLatestBySearchProcessIdOrderByCreatedAtDesc(
             @Param("searchProcessId") Long searchProcessId);
+
+    /**
+     * Returns every evaluation of an offer in a search process (one per configuration), newest first;
+     * if two share the same {@code createdAt}, the one with the higher configuration id comes first.
+     */
+    @Query("""
+            select new com.joblens.offer.domain.repository.SearchProcessOfferRow(o, spo)
+            from SearchProcessOffer spo
+            join Offer o on o.id = spo.id.offerId
+            where spo.id.searchProcessId = :searchProcessId
+              and o.publicId = :offerPublicId
+            order by spo.createdAt desc, spo.id.configurationId desc
+            """)
+    List<SearchProcessOfferRow> findAllBySearchProcessIdAndOfferPublicIdOrderByCreatedAtDesc(
+            @Param("searchProcessId") Long searchProcessId, @Param("offerPublicId") UUID offerPublicId);
 }

@@ -5,6 +5,7 @@ import com.joblens.offer.domain.entity.Offer;
 import com.joblens.offer.domain.entity.SearchProcessOffer;
 import com.joblens.offer.domain.entity.WorkMode;
 import com.joblens.offer.web.dto.response.OfferDetailResponse;
+import com.joblens.offer.web.dto.response.OfferEvaluationResponse;
 import com.joblens.offer.web.dto.response.OfferSummaryResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,6 +13,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -84,8 +86,11 @@ class OfferMapperTest {
     }
 
     @Test
-    void toDetail_offerSearchProcessOfferAndConfiguration_mapsAllFields() {
-        OfferDetailResponse response = offerMapper.toDetail(offer, searchProcessOffer, configuration);
+    void toDetail_offerSearchProcessOfferConfigurationAndEvaluations_mapsAllFields() {
+        List<OfferEvaluationResponse> evaluations = List.of(
+                new OfferEvaluationResponse(CONFIGURATION_PUBLIC_ID, CONFIGURATION_NAME, SCORE, RECEIVED_AT));
+
+        OfferDetailResponse response = offerMapper.toDetail(offer, searchProcessOffer, configuration, evaluations);
 
         assertThat(response).isEqualTo(new OfferDetailResponse(
                 offer.getPublicId(),
@@ -103,13 +108,14 @@ class OfferMapperTest {
                 SCORE,
                 false,
                 CONFIGURATION_PUBLIC_ID,
-                CONFIGURATION_NAME
+                CONFIGURATION_NAME,
+                evaluations
         ));
     }
 
     @Test
     void toDetail_nullConfiguration_leavesConfigurationFieldsNull() {
-        OfferDetailResponse response = offerMapper.toDetail(offer, searchProcessOffer, null);
+        OfferDetailResponse response = offerMapper.toDetail(offer, searchProcessOffer, null, List.of());
 
         assertThat(response.publicId()).isEqualTo(offer.getPublicId());
         assertThat(response.configurationPublicId()).isNull();

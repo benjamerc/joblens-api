@@ -4,9 +4,12 @@ import com.joblens.configuration.api.ConfigurationReference;
 import com.joblens.offer.domain.entity.Offer;
 import com.joblens.offer.domain.entity.SearchProcessOffer;
 import com.joblens.offer.web.dto.response.OfferDetailResponse;
+import com.joblens.offer.web.dto.response.OfferEvaluationResponse;
 import com.joblens.offer.web.dto.response.OfferSummaryResponse;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+
+import java.util.List;
 
 @Mapper
 public interface OfferMapper {
@@ -26,6 +29,13 @@ public interface OfferMapper {
     @Mapping(target = "unread", source = "searchProcessOffer.unread")
     @Mapping(target = "configurationPublicId", source = "configuration.publicId")
     @Mapping(target = "configurationName", source = "configuration.name")
+    @Mapping(target = "evaluations", source = "evaluations")
     OfferDetailResponse toDetail(Offer offer, SearchProcessOffer searchProcessOffer,
-                                 ConfigurationReference configuration);
+                                 ConfigurationReference configuration, List<OfferEvaluationResponse> evaluations);
+
+    @Mapping(target = "configurationPublicId", source = "configuration.publicId")
+    @Mapping(target = "configurationName", source = "configuration.name")
+    @Mapping(target = "score", source = "searchProcessOffer.score")
+    @Mapping(target = "evaluatedAt", source = "searchProcessOffer.createdAt")
+    OfferEvaluationResponse toEvaluation(SearchProcessOffer searchProcessOffer, ConfigurationReference configuration);
 }

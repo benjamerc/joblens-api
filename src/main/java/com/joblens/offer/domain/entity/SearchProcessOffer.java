@@ -32,4 +32,8 @@ public class SearchProcessOffer {
         this.id = new SearchProcessOfferId(searchProcessId, offerId, configurationId);
         this.score = score;
     }
+
+    public void markAsRead() {
+        this.unread = false;
+    }
 }
