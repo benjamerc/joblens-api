@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-JobLens is a Spring Boot 4.1 REST backend (Java 21, Maven) that stores its data in PostgreSQL. Users create job-search processes with search configurations. Job offers are collected and scored against each configuration. On request, a user can also get an AI analysis of an offer based on the process's active configuration and, if the process has a CV associated, the CV as well. The project is in an early stage: the full database schema exists, and the `authentication`, `cv`, `searchprocess` and `configuration` modules are implemented and tested. `offer`, `evaluation` and `analysis` are still pending.
+JobLens is a Spring Boot 4.1 REST backend (Java 21, Maven) that stores its data in PostgreSQL. Users create job-search processes with search configurations. Job offers are collected and scored against each configuration. On request, a user can also get an AI analysis of an offer based on the process's active configuration and, if the process has a CV associated, the CV as well. The project is in an early stage: the full database schema exists, and the `authentication`, `cv`, `searchprocess` and `configuration` modules are implemented and tested. `offer` is in progress (entities, response DTOs, mapper and the list endpoint `GET /search-processes/{searchProcessPublicId}/offers`). `evaluation` and `analysis` are still pending.
 
 ## Commands
 
@@ -31,7 +31,7 @@ Integration tests start Postgres through Testcontainers, so they need Docker run
   - `app.security.jwt.secret`: comes from `JWT_SECRET` in `.env`.
   - `app.security.jwt.issuer` (`joblens`) and `app.security.jwt.access-token-ttl` (`15m`): set in `application.yaml`, bound to `JwtProperties`.
   - `app.auth.refresh-token-ttl` (`7d`): set in `application.yaml`, bound to `RefreshTokenProperties`.
-- Lombok is configured as an annotation processor in `pom.xml`.
+- Annotation processors in `pom.xml` (main and test compile), in this order: Lombok, `lombok-mapstruct-binding`, MapStruct (`mapstruct.version`, 1.6.3). `-Amapstruct.defaultComponentModel=spring` makes generated mappers Spring beans. `offer` maps with a MapStruct mapper (`OfferMapper`); the older modules map with a private `toResponse` in their service.
 
 ## Data model (`V1__create_initial_schema.sql`)
 
@@ -43,7 +43,7 @@ Conventions that entities and APIs must follow:
 Relationships:
 - A `user_account` has many `cv`, `search_process` and `refresh_token` rows. Refresh tokens are stored as SHA-256 hashes (`CHAR(64)`) with an expiry date and a `revoked` flag. The `authentication` module uses this table to rotate refresh tokens (see Authentication).
 - A `search_process` can have one optional `cv_id` and has many `configuration` rows. Changing the search adds a new configuration row, so earlier configurations are kept as history. `search_process.current_configuration_id` points to the active one; because the two tables reference each other, this FK is added with `ALTER TABLE` after both are created.
-- `offer` rows are shared by all users and deduplicated by `url`. `search_process_offer` links offers to processes and stores the `score`; its composite PK is (`search_process_id`, `offer_id`, `configuration_id`). `favourite_offer` stores favourites per process.
+- `offer` rows are shared by all users and deduplicated by `url`. `search_process_offer` links offers to processes and stores the `score`, `is_unread` and `created_at` (exposed as `receivedAt`); its composite PK is (`search_process_id`, `offer_id`, `configuration_id`). An offer can have one row per configuration in the same process; the list endpoint returns each offer once, with its latest row (the highest `configuration_id` breaks ties). `favourite_offer` stores favourites per process.
 - `analysis` stores the analysis of an offer for a configuration (`offer_result`). It can also store how a CV matches the offer (`cv_result`, with an optional `cv_id`).
 
 ## Authentication
@@ -76,7 +76,7 @@ Relationships:
 - Shared test code lives in `src/test/java/com/joblens/support/`: composed annotations (`JpaSliceTest`, `FlowIntegrationTest`, `ImportWebSecurity`), `DatabaseCleaner`, `ApiErrorAssertions`, `TestAuth`, `AuthFlowRequests`, `SqlFixtures`, `TestUsers`, `PdfTestFiles`. Reuse them before writing a new helper.
 - Add a shared helper only when the same code appears 3 or more times in tests. Use plain static helpers, composition over inheritance, no test base classes. Helpers used by one class stay private in it.
 - Keep literal error codes and paths in controller tests, so they check the real contract instead of the production enum. `GlobalExceptionHandlerTest` is the exception: it tests the handler itself and builds paths from the request.
-- Keep the number of Spring contexts low (8 now: 1 flow, 1 JPA slice, 6 `@WebMvcTest`). Reuse the composed annotations; a new context configuration needs a reason.
+- Keep the number of Spring contexts low (9 now: 1 flow, 1 JPA slice, 7 `@WebMvcTest`). Reuse the composed annotations; a new context configuration needs a reason.
 - Avoid `verify` calls that only repeat a stub with the same arguments. Keep `verify` for void calls, `never()`, order and captured arguments, and when it is the only visible statement of what the test checks (for example `AuthServiceTest.login_mixedCaseEmailWithSpaces_looksUpNormalizedEmail`).
 - A new or tightened test must be proven with a mutant: temporarily break the production behavior it targets and confirm the test fails, then restore the code exactly.
 - Four test files use CRLF line endings (`ConfigurationControllerTest`, `SearchProcessFlowIntegrationTest`, `SearchProcessRepositoryTest`, `SearchProcessServiceTest`). Preserve them when editing.
