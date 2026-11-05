@@ -4,6 +4,10 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
+/**
+ * One evaluation of an offer in a search process: the score it got and the configuration it was
+ * evaluated with. It maps one {@code search_process_offer} row; an offer can have several (history).
+ */
 public record OfferEvaluationResponse(
         UUID configurationPublicId,
         String configurationName,

@@ -9,6 +9,16 @@ import org.hibernate.annotations.CreationTimestamp;
 import java.math.BigDecimal;
 import java.time.Instant;
 
+/**
+ * The evaluation of an offer in a search process: the score the offer got when it was compared
+ * against the process's configuration. Each row is one evaluation, and it is also the link between
+ * the offer and the process, created by the system when the offer is evaluated. The offer exists
+ * independently of this link, so it can be evaluated in several processes.
+ * <p>
+ * The key is (search process, offer, configuration): the same offer can have one evaluation per
+ * configuration it was compared with, which forms its evaluation history. The latest one is the
+ * current evaluation.
+ */
 @Entity
 @Table(name = "search_process_offer")
 @Getter

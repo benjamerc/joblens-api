@@ -7,6 +7,11 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * Detail of the relation between an offer and a search process, not of the offer alone: the offer
+ * data plus its current evaluation in that process (score, read state, configuration used) and
+ * the history of its evaluations.
+ */
 public record OfferDetailResponse(
         UUID publicId,
         String title,
