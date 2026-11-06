@@ -26,6 +26,20 @@ public final class SqlFixtures {
         return id.longValue();
     }
 
+    // Inserted with SQL so a module's tests don't depend on the searchprocess module's SearchProcess entity.
+    public static Long persistSearchProcess(TestEntityManager entityManager, Long userId, String name) {
+        Number id = (Number) entityManager.getEntityManager()
+                .createNativeQuery("""
+                        insert into search_process (public_id, name, status, user_account_id, created_at, updated_at)
+                        values (:publicId, :name, 'ACTIVE', :userId, now(), now())
+                        returning id""")
+                .setParameter("publicId", UUID.randomUUID())
+                .setParameter("name", name)
+                .setParameter("userId", userId)
+                .getSingleResult();
+        return id.longValue();
+    }
+
     public static long countWhere(TestEntityManager entityManager, String table, String column, Long id) {
         Number count = (Number) entityManager.getEntityManager()
                 .createNativeQuery("select count(*) from " + table + " where " + column + " = :id")

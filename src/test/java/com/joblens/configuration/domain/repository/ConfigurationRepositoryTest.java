@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static com.joblens.support.SqlFixtures.countWhere;
+import static com.joblens.support.SqlFixtures.persistSearchProcess;
 import static com.joblens.support.SqlFixtures.persistUser;
 import static com.joblens.support.SqlFixtures.setCreatedAt;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -34,8 +35,8 @@ class ConfigurationRepositoryTest {
     @Test
     void findBySearchProcessIdOrderByCreatedAtDesc_configurationsOfSeveralProcesses_returnsOnlyThatProcessConfigurationsNewestFirst() {
         Long owner = persistUser(entityManager, "owner@example.com");
-        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
-        Long otherSearchProcessId = persistSearchProcess(owner, "Frontend jobs");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long otherSearchProcessId = persistSearchProcess(entityManager, owner, "Frontend jobs");
         Configuration middle = persistConfiguration(searchProcessId, "Middle");
         Configuration newest = persistConfiguration(searchProcessId, "Newest");
         Configuration oldest = persistConfiguration(searchProcessId, "Oldest");
@@ -57,7 +58,7 @@ class ConfigurationRepositoryTest {
     @Test
     void findByPublicIdAndSearchProcessId_processConfiguration_returnsConfiguration() {
         Long owner = persistUser(entityManager, "owner@example.com");
-        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
         Configuration configuration = persistConfiguration(searchProcessId, "Java Madrid");
         entityManager.clear();
 
@@ -71,7 +72,7 @@ class ConfigurationRepositoryTest {
     @Test
     void findByPublicIdAndSearchProcessId_unknownPublicId_returnsEmpty() {
         Long owner = persistUser(entityManager, "owner@example.com");
-        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
         persistConfiguration(searchProcessId, "Java Madrid");
 
         assertThat(configurationRepository.findByPublicIdAndSearchProcessId(UUID.randomUUID(), searchProcessId))
@@ -81,8 +82,8 @@ class ConfigurationRepositoryTest {
     @Test
     void findByPublicIdAndSearchProcessId_otherProcessConfiguration_returnsEmpty() {
         Long owner = persistUser(entityManager, "owner@example.com");
-        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
-        Long otherSearchProcessId = persistSearchProcess(owner, "Frontend jobs");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long otherSearchProcessId = persistSearchProcess(entityManager, owner, "Frontend jobs");
         Configuration othersConfiguration = persistConfiguration(otherSearchProcessId, "React Madrid");
 
         assertThat(configurationRepository.findByPublicIdAndSearchProcessId(othersConfiguration.getPublicId(),
@@ -94,7 +95,7 @@ class ConfigurationRepositoryTest {
     @Test
     void findIdByPublicIdAndSearchProcessId_processConfiguration_returnsId() {
         Long owner = persistUser(entityManager, "owner@example.com");
-        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
         Configuration configuration = persistConfiguration(searchProcessId, "Java Madrid");
         entityManager.clear();
 
@@ -105,8 +106,8 @@ class ConfigurationRepositoryTest {
     @Test
     void findIdByPublicIdAndSearchProcessId_otherProcessConfiguration_returnsEmpty() {
         Long owner = persistUser(entityManager, "owner@example.com");
-        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
-        Long otherSearchProcessId = persistSearchProcess(owner, "Frontend jobs");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long otherSearchProcessId = persistSearchProcess(entityManager, owner, "Frontend jobs");
         Configuration othersConfiguration = persistConfiguration(otherSearchProcessId, "React Madrid");
 
         assertThat(configurationRepository.findIdByPublicIdAndSearchProcessId(othersConfiguration.getPublicId(),
@@ -118,7 +119,7 @@ class ConfigurationRepositoryTest {
     @Test
     void findPublicIdById_existingConfiguration_returnsPublicId() {
         Long owner = persistUser(entityManager, "owner@example.com");
-        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
         Configuration configuration = persistConfiguration(searchProcessId, "Java Madrid");
         entityManager.clear();
 
@@ -129,7 +130,7 @@ class ConfigurationRepositoryTest {
     @Test
     void findPublicIdById_unknownId_returnsEmpty() {
         Long owner = persistUser(entityManager, "owner@example.com");
-        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
         persistConfiguration(searchProcessId, "Java Madrid");
 
         assertThat(configurationRepository.findPublicIdById(-1L)).isEmpty();
@@ -140,7 +141,7 @@ class ConfigurationRepositoryTest {
     @Test
     void findReferencesByIds_severalConfigurations_returnsOnlyRequestedReferences() {
         Long owner = persistUser(entityManager, "owner@example.com");
-        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
         Configuration java = persistConfiguration(searchProcessId, "Java Madrid");
         Configuration kotlin = persistConfiguration(searchProcessId, "Kotlin Madrid");
         persistConfiguration(searchProcessId, "Python Madrid");
@@ -155,7 +156,7 @@ class ConfigurationRepositoryTest {
     @Test
     void findReferencesByIds_emptyCollection_returnsEmptyList() {
         Long owner = persistUser(entityManager, "owner@example.com");
-        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
         persistConfiguration(searchProcessId, "Java Madrid");
 
         assertThat(configurationRepository.findReferencesByIds(List.of())).isEmpty();
@@ -166,9 +167,9 @@ class ConfigurationRepositoryTest {
     @Test
     void deleteAllBySearchProcessIds_configurationsOfSeveralProcesses_deletesOnlyThoseProcessesConfigurations() {
         Long owner = persistUser(entityManager, "owner@example.com");
-        Long backendProcess = persistSearchProcess(owner, "Backend jobs");
-        Long frontendProcess = persistSearchProcess(owner, "Frontend jobs");
-        Long otherProcess = persistSearchProcess(owner, "Data jobs");
+        Long backendProcess = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long frontendProcess = persistSearchProcess(entityManager, owner, "Frontend jobs");
+        Long otherProcess = persistSearchProcess(entityManager, owner, "Data jobs");
         persistConfiguration(backendProcess, "Java Madrid");
         persistConfiguration(backendProcess, "Kotlin Madrid");
         persistConfiguration(frontendProcess, "React Madrid");
@@ -184,27 +185,13 @@ class ConfigurationRepositoryTest {
     @Test
     void deleteAllBySearchProcessIds_emptyCollection_changesNothing() {
         Long owner = persistUser(entityManager, "owner@example.com");
-        Long searchProcessId = persistSearchProcess(owner, "Backend jobs");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
         persistConfiguration(searchProcessId, "Java Madrid");
 
         assertThatCode(() -> configurationRepository.deleteAllBySearchProcessIds(List.of()))
                 .doesNotThrowAnyException();
 
         assertThat(countConfigurationsInDatabase(searchProcessId)).isEqualTo(1);
-    }
-
-    // Inserted with SQL so this module's tests don't depend on the searchprocess module's SearchProcess entity.
-    private Long persistSearchProcess(Long userId, String name) {
-        Number id = (Number) entityManager.getEntityManager()
-                .createNativeQuery("""
-                        insert into search_process (public_id, name, status, user_account_id, created_at, updated_at)
-                        values (:publicId, :name, 'ACTIVE', :userId, now(), now())
-                        returning id""")
-                .setParameter("publicId", UUID.randomUUID())
-                .setParameter("name", name)
-                .setParameter("userId", userId)
-                .getSingleResult();
-        return id.longValue();
     }
 
     private Configuration persistConfiguration(Long searchProcessId, String name) {
