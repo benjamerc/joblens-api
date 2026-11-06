@@ -7,22 +7,38 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface SearchProcessOfferRepository extends JpaRepository<SearchProcessOffer, SearchProcessOfferId> {
 
     /**
-     * Returns the offers of a search process, newest first.
+     * Returns the {@link SearchProcessOfferRow}s of a search process, newest first. Each row contains
+     * an offer with its latest evaluation and whether it is favourite in the process.
      * <p>
      * An offer can have several evaluations in the same process (one per configuration).
      * The {@code not exists} subquery keeps only the latest one for each offer; if two share
      * the same {@code createdAt}, the one with the higher configuration id wins.
+     *
+     * @param searchProcessId the search process whose offers are listed
+     * @param favourite       filters by the favourite mark: {@code null} returns every offer,
+     *                        {@code true} only favourite ones and {@code false} only non-favourite ones
+     * @return one row per offer, ordered by {@code createdAt} descending
      */
     @Query("""
-            select new com.joblens.offer.domain.repository.SearchProcessOfferRow(o, spo)
+            select new com.joblens.offer.domain.repository.SearchProcessOfferRow(o, spo,
+                case when exists (
+                    select 1 from FavouriteOffer f
+                    where f.id.searchProcessId = spo.id.searchProcessId
+                      and f.id.offerId = spo.id.offerId) then true else false end)
             from SearchProcessOffer spo
             join Offer o on o.id = spo.id.offerId
             where spo.id.searchProcessId = :searchProcessId
+              and (:favourite is null
+                   or (case when exists (
+                           select 1 from FavouriteOffer f
+                           where f.id.searchProcessId = spo.id.searchProcessId
+                             and f.id.offerId = spo.id.offerId) then true else false end) = :favourite)
               and not exists (
                   select 1 from SearchProcessOffer newer
                   where newer.id.searchProcessId = spo.id.searchProcessId
@@ -33,14 +49,23 @@ public interface SearchProcessOfferRepository extends JpaRepository<SearchProces
             order by spo.createdAt desc, o.id desc
             """)
     List<SearchProcessOfferRow> findLatestBySearchProcessIdOrderByCreatedAtDesc(
-            @Param("searchProcessId") Long searchProcessId);
+            @Param("searchProcessId") Long searchProcessId, @Param("favourite") Boolean favourite);
 
     /**
      * Returns every evaluation of an offer in a search process (one per configuration), newest first;
      * if two share the same {@code createdAt}, the one with the higher configuration id comes first.
+     * <p>
+     * All the returned rows share the same offer and the same {@code favourite} value, since the
+     * favourite mark belongs to the offer within the search process (a {@code FavouriteOffer} keyed
+     * by search process id and offer id), not to each evaluation. Only the evaluation varies, one per
+     * configuration of the search process, when it has several.
      */
     @Query("""
-            select new com.joblens.offer.domain.repository.SearchProcessOfferRow(o, spo)
+            select new com.joblens.offer.domain.repository.SearchProcessOfferRow(o, spo,
+                case when exists (
+                    select 1 from FavouriteOffer f
+                    where f.id.searchProcessId = spo.id.searchProcessId
+                      and f.id.offerId = spo.id.offerId) then true else false end)
             from SearchProcessOffer spo
             join Offer o on o.id = spo.id.offerId
             where spo.id.searchProcessId = :searchProcessId
@@ -49,4 +74,17 @@ public interface SearchProcessOfferRepository extends JpaRepository<SearchProces
             """)
     List<SearchProcessOfferRow> findAllBySearchProcessIdAndOfferPublicIdOrderByCreatedAtDesc(
             @Param("searchProcessId") Long searchProcessId, @Param("offerPublicId") UUID offerPublicId);
+
+    /**
+     * Returns the internal id of the offer if the search process has at least one evaluation of it.
+     */
+    @Query("""
+            select distinct o.id
+            from SearchProcessOffer spo
+            join Offer o on o.id = spo.id.offerId
+            where spo.id.searchProcessId = :searchProcessId
+              and o.publicId = :offerPublicId
+            """)
+    Optional<Long> findEvaluatedOfferId(@Param("searchProcessId") Long searchProcessId,
+                                        @Param("offerPublicId") UUID offerPublicId);
 }

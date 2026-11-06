@@ -31,30 +31,36 @@ public class OfferService {
     private final OfferMapper offerMapper;
 
     /**
-     * Returns the offers of a search process, newest first. Each offer appears once, with its
-     * latest evaluation and the configuration it was evaluated with.
+     * Returns the offers of a search process, newest first by the creation date of their latest
+     * evaluation (see {@link com.joblens.offer.domain.entity.SearchProcessOffer}). Each offer
+     * appears once, along with that evaluation, its configuration and whether it is favourite.
      *
+     * @param favourite {@code null} returns every offer, {@code true} only favourite ones and
+     *                  {@code false} only non-favourite ones
      * @throws SearchProcessForOfferNotFoundException if the process is not found or not owned by the user
      */
-    public List<OfferSummaryResponse> list(AuthenticatedUser authenticatedUser, UUID searchProcessPublicId) {
+    public List<OfferSummaryResponse> list(AuthenticatedUser authenticatedUser, UUID searchProcessPublicId,
+                                           Boolean favourite) {
         Long searchProcessId = searchProcessApi
                 .findOwnedSearchProcessIdByUser(searchProcessPublicId, authenticatedUser.id())
                 .orElseThrow(SearchProcessForOfferNotFoundException::new);
-        List<SearchProcessOfferRow> rows =
-                searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId);
+        List<SearchProcessOfferRow> rows = searchProcessOfferRepository
+                .findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId, favourite);
         Set<Long> configurationIds = rows.stream()
                 .map(row -> row.searchProcessOffer().getId().getConfigurationId())
                 .collect(Collectors.toSet());
         Map<Long, ConfigurationReference> configurations = configurationApi.findReferencesByIds(configurationIds);
         return rows.stream()
                 .map(row -> offerMapper.toSummary(row.offer(), row.searchProcessOffer(),
-                        configurations.get(row.searchProcessOffer().getId().getConfigurationId())))
+                        configurations.get(row.searchProcessOffer().getId().getConfigurationId()),
+                        row.favourite()))
                 .toList();
     }
 
     /**
-     * Returns the offer with its current evaluation and the history of its evaluations in the
-     * search process, newest first. Marks the current evaluation as read.
+     * Returns the offer with its current evaluation (the newest one), the history of its evaluations
+     * in the search process (newest first, current one included) and whether it is favourite.
+     * Marks the current evaluation as read.
      *
      * @throws SearchProcessForOfferNotFoundException if the process is not found or not owned by the user
      * @throws OfferNotFoundException                 if the process has no evaluation of that offer
@@ -81,6 +87,7 @@ public class OfferService {
                         configurations.get(row.searchProcessOffer().getId().getConfigurationId())))
                 .toList();
         return offerMapper.toDetail(current.offer(), current.searchProcessOffer(),
-                configurations.get(current.searchProcessOffer().getId().getConfigurationId()), evaluations);
+                configurations.get(current.searchProcessOffer().getId().getConfigurationId()), current.favourite(),
+                evaluations);
     }
 }

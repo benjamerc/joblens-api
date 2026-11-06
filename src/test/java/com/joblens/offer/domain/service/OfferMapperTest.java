@@ -56,7 +56,7 @@ class OfferMapperTest {
 
     @Test
     void toSummary_offerSearchProcessOfferAndConfiguration_mapsAllFields() {
-        OfferSummaryResponse response = offerMapper.toSummary(offer, searchProcessOffer, configuration);
+        OfferSummaryResponse response = offerMapper.toSummary(offer, searchProcessOffer, configuration, true);
 
         assertThat(response).isEqualTo(new OfferSummaryResponse(
                 offer.getPublicId(),
@@ -72,13 +72,14 @@ class OfferMapperTest {
                 SCORE,
                 false,
                 CONFIGURATION_PUBLIC_ID,
-                CONFIGURATION_NAME
+                CONFIGURATION_NAME,
+                true
         ));
     }
 
     @Test
     void toSummary_nullConfiguration_leavesConfigurationFieldsNull() {
-        OfferSummaryResponse response = offerMapper.toSummary(offer, searchProcessOffer, null);
+        OfferSummaryResponse response = offerMapper.toSummary(offer, searchProcessOffer, null, false);
 
         assertThat(response.publicId()).isEqualTo(offer.getPublicId());
         assertThat(response.configurationPublicId()).isNull();
@@ -90,7 +91,8 @@ class OfferMapperTest {
         List<OfferEvaluationResponse> evaluations = List.of(
                 new OfferEvaluationResponse(CONFIGURATION_PUBLIC_ID, CONFIGURATION_NAME, SCORE, RECEIVED_AT));
 
-        OfferDetailResponse response = offerMapper.toDetail(offer, searchProcessOffer, configuration, evaluations);
+        OfferDetailResponse response =
+                offerMapper.toDetail(offer, searchProcessOffer, configuration, true, evaluations);
 
         assertThat(response).isEqualTo(new OfferDetailResponse(
                 offer.getPublicId(),
@@ -106,16 +108,16 @@ class OfferMapperTest {
                 PUBLICATION_DATE,
                 RECEIVED_AT,
                 SCORE,
-                false,
                 CONFIGURATION_PUBLIC_ID,
                 CONFIGURATION_NAME,
+                true,
                 evaluations
         ));
     }
 
     @Test
     void toDetail_nullConfiguration_leavesConfigurationFieldsNull() {
-        OfferDetailResponse response = offerMapper.toDetail(offer, searchProcessOffer, null, List.of());
+        OfferDetailResponse response = offerMapper.toDetail(offer, searchProcessOffer, null, false, List.of());
 
         assertThat(response.publicId()).isEqualTo(offer.getPublicId());
         assertThat(response.configurationPublicId()).isNull();

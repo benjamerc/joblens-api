@@ -9,8 +9,9 @@ import java.util.UUID;
 
 /**
  * Detail of the relation between an offer and a search process, not of the offer alone: the offer
- * data plus its current evaluation in that process (score, read state, configuration used) and
- * the history of its evaluations.
+ * data plus its current evaluation in that process (score and configuration used) and the history
+ * of its evaluations, and whether the offer is favourite in that process. It has no read state:
+ * getting the detail marks the current evaluation as read.
  */
 public record OfferDetailResponse(
         UUID publicId,
@@ -26,9 +27,9 @@ public record OfferDetailResponse(
         Instant publicationDate,
         Instant receivedAt,
         BigDecimal score,
-        boolean unread,
         UUID configurationPublicId,
         String configurationName,
+        boolean favourite,
         List<OfferEvaluationResponse> evaluations
 ) {
 }

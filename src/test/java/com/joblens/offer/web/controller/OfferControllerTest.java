@@ -65,15 +65,15 @@ class OfferControllerTest {
     @Test
     void list_severalOffers_returns200WithOfferSummariesInServiceOrder() throws Exception {
         UUID otherId = UUID.fromString("1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e");
-        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID)).thenReturn(List.of(
+        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null)).thenReturn(List.of(
                 new OfferSummaryResponse(OFFER_ID, "Java developer", "Java, Spring Boot, PostgreSQL", "3-5 years",
                         "Madrid", WorkMode.HYBRID, "LinkedIn", "Acme", Instant.parse("2026-01-05T08:00:00Z"),
                         Instant.parse("2026-01-15T10:00:00Z"), new BigDecimal("87.50"), true, CONFIGURATION_ID,
-                        "Java Madrid"),
+                        "Java Madrid", true),
                 new OfferSummaryResponse(otherId, "Kotlin developer", "Kotlin", "1-3 years", "Barcelona",
                         WorkMode.REMOTE, "InfoJobs", "Globex", Instant.parse("2026-01-02T08:00:00Z"),
                         Instant.parse("2026-01-10T08:00:00Z"), new BigDecimal("60.00"), false, CONFIGURATION_ID,
-                        "Java Madrid")));
+                        "Java Madrid", false)));
 
         mockMvc.perform(authenticated(get(OFFERS_PATH)))
                 .andExpect(status().isOk())
@@ -85,24 +85,55 @@ class OfferControllerTest {
                           "advertiser": "Acme", "publicationDate": "2026-01-05T08:00:00Z",
                           "receivedAt": "2026-01-15T10:00:00Z", "score": 87.50, "unread": true,
                           "configurationPublicId": "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a",
-                          "configurationName": "Java Madrid"},
+                          "configurationName": "Java Madrid", "favourite": true},
                          {"publicId": "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e", "title": "Kotlin developer",
                           "technologies": "Kotlin", "experience": "1-3 years", "location": "Barcelona",
                           "workMode": "REMOTE", "jobPlatform": "InfoJobs", "advertiser": "Globex",
                           "publicationDate": "2026-01-02T08:00:00Z", "receivedAt": "2026-01-10T08:00:00Z",
                           "score": 60.00, "unread": false,
                           "configurationPublicId": "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a",
-                          "configurationName": "Java Madrid"}]
+                          "configurationName": "Java Madrid", "favourite": false}]
                         """, JsonCompareMode.STRICT));
     }
 
     @Test
     void list_noOffers_returns200WithEmptyArray() throws Exception {
-        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID)).thenReturn(List.of());
+        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null)).thenReturn(List.of());
 
         mockMvc.perform(authenticated(get(OFFERS_PATH)))
                 .andExpect(status().isOk())
                 .andExpect(content().json("[]"));
+    }
+
+    // The mock returns an empty list for any other filter value, so the body proves which value reached the service.
+    @Test
+    void list_favouriteTrue_passesTrueFilterToService() throws Exception {
+        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, true)).thenReturn(List.of(summary(true)));
+
+        mockMvc.perform(authenticated(get(OFFERS_PATH).param("favourite", "true")))
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        [{"publicId": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f", "favourite": true}]
+                        """));
+    }
+
+    @Test
+    void list_favouriteFalse_passesFalseFilterToService() throws Exception {
+        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, false)).thenReturn(List.of(summary(false)));
+
+        mockMvc.perform(authenticated(get(OFFERS_PATH).param("favourite", "false")))
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        [{"publicId": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f", "favourite": false}]
+                        """));
+    }
+
+    @Test
+    void list_invalidFavourite_returns400InvalidRequestParameter() throws Exception {
+        expectError(mockMvc.perform(authenticated(get(OFFERS_PATH).param("favourite", "maybe"))), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", OFFERS_PATH);
+
+        verifyNoInteractions(offerService);
     }
 
     @Test
@@ -117,7 +148,7 @@ class OfferControllerTest {
 
     @Test
     void list_processNotFound_returns404SearchProcessNotFound() throws Exception {
-        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID))
+        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null))
                 .thenThrow(new SearchProcessForOfferNotFoundException());
 
         expectError(mockMvc.perform(authenticated(get(OFFERS_PATH))), 404,
@@ -141,8 +172,8 @@ class OfferControllerTest {
                 new OfferDetailResponse(OFFER_ID, "Java developer", "Build REST APIs",
                         "https://jobs.example.com/offers/123", "Java, Spring Boot, PostgreSQL", "3-5 years",
                         "Madrid", WorkMode.HYBRID, "LinkedIn", "Acme", Instant.parse("2026-01-05T08:00:00Z"),
-                        Instant.parse("2026-01-15T10:00:00Z"), new BigDecimal("87.50"), false, CONFIGURATION_ID,
-                        "Java Madrid", List.of(
+                        Instant.parse("2026-01-15T10:00:00Z"), new BigDecimal("87.50"), CONFIGURATION_ID,
+                        "Java Madrid", true, List.of(
                                 new OfferEvaluationResponse(CONFIGURATION_ID, "Java Madrid", new BigDecimal("87.50"),
                                         Instant.parse("2026-01-15T10:00:00Z")),
                                 new OfferEvaluationResponse(olderConfigurationId, "Java Remote",
@@ -157,9 +188,9 @@ class OfferControllerTest {
                          "technologies": "Java, Spring Boot, PostgreSQL", "experience": "3-5 years",
                          "location": "Madrid", "workMode": "HYBRID", "jobPlatform": "LinkedIn",
                          "advertiser": "Acme", "publicationDate": "2026-01-05T08:00:00Z",
-                         "receivedAt": "2026-01-15T10:00:00Z", "score": 87.50, "unread": false,
+                         "receivedAt": "2026-01-15T10:00:00Z", "score": 87.50,
                          "configurationPublicId": "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a",
-                         "configurationName": "Java Madrid",
+                         "configurationName": "Java Madrid", "favourite": true,
                          "evaluations": [
                              {"configurationPublicId": "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a",
                               "configurationName": "Java Madrid", "score": 87.50,
@@ -204,5 +235,12 @@ class OfferControllerTest {
         expectUnauthorized(mockMvc.perform(get(OFFER_PATH)), OFFER_PATH);
 
         verifyNoInteractions(offerService);
+    }
+
+    private OfferSummaryResponse summary(boolean favourite) {
+        return new OfferSummaryResponse(OFFER_ID, "Java developer", "Java, Spring Boot, PostgreSQL", "3-5 years",
+                "Madrid", WorkMode.HYBRID, "LinkedIn", "Acme", Instant.parse("2026-01-05T08:00:00Z"),
+                Instant.parse("2026-01-15T10:00:00Z"), new BigDecimal("87.50"), true, CONFIGURATION_ID,
+                "Java Madrid", favourite);
     }
 }

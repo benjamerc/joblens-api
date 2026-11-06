@@ -18,7 +18,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -68,9 +67,6 @@ class OfferServiceTest {
     @Mock
     private ConfigurationApi configurationApi;
 
-    @Captor
-    private ArgumentCaptor<Collection<Long>> configurationIdsCaptor;
-
     private OfferService offerService;
 
     @BeforeEach
@@ -87,38 +83,40 @@ class OfferServiceTest {
         SearchProcessOfferRow newest = row("Java developer", 11L, 3L, new BigDecimal("90.00"), RECEIVED_AT);
         SearchProcessOfferRow oldest = row("Kotlin developer", 12L, 3L, new BigDecimal("60.00"),
                 Instant.parse("2026-01-10T08:00:00Z"));
-        when(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(SEARCH_PROCESS_ID))
+        when(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(SEARCH_PROCESS_ID, null))
                 .thenReturn(List.of(newest, oldest));
         when(configurationApi.findReferencesByIds(any())).thenReturn(Map.of(3L, JAVA_CONFIGURATION));
 
-        List<OfferSummaryResponse> responses = offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID);
+        List<OfferSummaryResponse> responses = offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null);
 
         assertThat(responses).containsExactly(
                 new OfferSummaryResponse(newest.offer().getPublicId(), "Java developer", TECHNOLOGIES, EXPERIENCE,
                         LOCATION, WorkMode.REMOTE, JOB_PLATFORM, ADVERTISER, PUBLICATION_DATE, RECEIVED_AT,
-                        new BigDecimal("90.00"), true, JAVA_CONFIGURATION.publicId(), "Java Madrid"),
+                        new BigDecimal("90.00"), true, JAVA_CONFIGURATION.publicId(), "Java Madrid", false),
                 new OfferSummaryResponse(oldest.offer().getPublicId(), "Kotlin developer", TECHNOLOGIES, EXPERIENCE,
                         LOCATION, WorkMode.REMOTE, JOB_PLATFORM, ADVERTISER, PUBLICATION_DATE,
                         Instant.parse("2026-01-10T08:00:00Z"), new BigDecimal("60.00"), true,
-                        JAVA_CONFIGURATION.publicId(), "Java Madrid"));
+                        JAVA_CONFIGURATION.publicId(), "Java Madrid", false));
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void list_offersFromSeveralConfigurations_looksUpDistinctIdsOnceAndMapsEachRowToItsConfiguration() {
         givenOwnProcess();
         SearchProcessOfferRow java = row("Java developer", 11L, 3L, new BigDecimal("90.00"), RECEIVED_AT);
         SearchProcessOfferRow kotlin = row("Kotlin developer", 12L, 4L, new BigDecimal("70.00"), RECEIVED_AT);
         SearchProcessOfferRow spring = row("Spring developer", 13L, 3L, new BigDecimal("60.00"), RECEIVED_AT);
-        when(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(SEARCH_PROCESS_ID))
+        when(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(SEARCH_PROCESS_ID, null))
                 .thenReturn(List.of(java, kotlin, spring));
         when(configurationApi.findReferencesByIds(any()))
                 .thenReturn(Map.of(3L, JAVA_CONFIGURATION, 4L, KOTLIN_CONFIGURATION));
 
-        List<OfferSummaryResponse> responses = offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID);
+        List<OfferSummaryResponse> responses = offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null);
 
         // A single verify with a captor fails if the api is called more than once (for example, once per row).
-        verify(configurationApi).findReferencesByIds(configurationIdsCaptor.capture());
-        assertThat(configurationIdsCaptor.getValue()).containsExactlyInAnyOrder(3L, 4L);
+        ArgumentCaptor<Collection<Long>> captor = ArgumentCaptor.forClass(Collection.class);
+        verify(configurationApi).findReferencesByIds(captor.capture());
+        assertThat(captor.getValue()).containsExactlyInAnyOrder(3L, 4L);
         assertThat(responses)
                 .extracting(OfferSummaryResponse::title, OfferSummaryResponse::configurationPublicId,
                         OfferSummaryResponse::configurationName)
@@ -132,11 +130,11 @@ class OfferServiceTest {
     void list_configurationReferenceMissing_leavesConfigurationFieldsNull() {
         givenOwnProcess();
         SearchProcessOfferRow row = row("Java developer", 11L, 3L, new BigDecimal("90.00"), RECEIVED_AT);
-        when(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(SEARCH_PROCESS_ID))
+        when(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(SEARCH_PROCESS_ID, null))
                 .thenReturn(List.of(row));
         when(configurationApi.findReferencesByIds(any())).thenReturn(Map.of());
 
-        assertThat(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID))
+        assertThat(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null))
                 .singleElement()
                 .extracting(OfferSummaryResponse::configurationPublicId, OfferSummaryResponse::configurationName)
                 .containsOnlyNulls();
@@ -145,10 +143,48 @@ class OfferServiceTest {
     @Test
     void list_noOffers_returnsEmptyList() {
         givenOwnProcess();
-        when(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(SEARCH_PROCESS_ID))
+        when(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(SEARCH_PROCESS_ID, null))
                 .thenReturn(List.of());
 
-        assertThat(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID)).isEmpty();
+        assertThat(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null)).isEmpty();
+    }
+
+    @Test
+    void list_rowsWithDifferentFavouriteFlags_mapsFavouriteOfEachRow() {
+        givenOwnProcess();
+        SearchProcessOfferRow java = favourite(row("Java developer", 11L, 3L, new BigDecimal("90.00"), RECEIVED_AT));
+        SearchProcessOfferRow kotlin = row("Kotlin developer", 12L, 3L, new BigDecimal("70.00"), RECEIVED_AT);
+        when(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(SEARCH_PROCESS_ID, null))
+                .thenReturn(List.of(java, kotlin));
+
+        assertThat(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null))
+                .extracting(OfferSummaryResponse::title, OfferSummaryResponse::favourite)
+                .containsExactly(tuple("Java developer", true), tuple("Kotlin developer", false));
+    }
+
+    // Strict stubs fail if the filter reaches the repository with any other value.
+    @Test
+    void list_trueFavouriteFilter_passesFilterToRepository() {
+        givenOwnProcess();
+        SearchProcessOfferRow java = favourite(row("Java developer", 11L, 3L, new BigDecimal("90.00"), RECEIVED_AT));
+        when(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(SEARCH_PROCESS_ID, true))
+                .thenReturn(List.of(java));
+
+        assertThat(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, true))
+                .extracting(OfferSummaryResponse::title, OfferSummaryResponse::favourite)
+                .containsExactly(tuple("Java developer", true));
+    }
+
+    @Test
+    void list_falseFavouriteFilter_passesFilterToRepository() {
+        givenOwnProcess();
+        SearchProcessOfferRow kotlin = row("Kotlin developer", 12L, 3L, new BigDecimal("70.00"), RECEIVED_AT);
+        when(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(SEARCH_PROCESS_ID, false))
+                .thenReturn(List.of(kotlin));
+
+        assertThat(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, false))
+                .extracting(OfferSummaryResponse::title, OfferSummaryResponse::favourite)
+                .containsExactly(tuple("Kotlin developer", false));
     }
 
     // Also covers another user's process: the lookup is scoped to the authenticated user's id.
@@ -156,7 +192,7 @@ class OfferServiceTest {
     void list_processNotFoundForUser_throwsSearchProcessForOfferNotFoundException() {
         givenProcessNotFound();
 
-        assertThatThrownBy(() -> offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID))
+        assertThatThrownBy(() -> offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null))
                 .isInstanceOf(SearchProcessForOfferNotFoundException.class);
         verifyNoInteractions(searchProcessOfferRepository);
     }
@@ -179,8 +215,8 @@ class OfferServiceTest {
 
         assertThat(response).isEqualTo(new OfferDetailResponse(offer.getPublicId(), "Java developer", "Description",
                 "https://jobs.example.com/" + OFFER_ID, TECHNOLOGIES, EXPERIENCE, LOCATION, WorkMode.REMOTE,
-                JOB_PLATFORM, ADVERTISER, PUBLICATION_DATE, RECEIVED_AT, new BigDecimal("90.00"), false,
-                KOTLIN_CONFIGURATION.publicId(), "Kotlin Madrid", List.of(
+                JOB_PLATFORM, ADVERTISER, PUBLICATION_DATE, RECEIVED_AT, new BigDecimal("90.00"),
+                KOTLIN_CONFIGURATION.publicId(), "Kotlin Madrid", false, List.of(
                         new OfferEvaluationResponse(KOTLIN_CONFIGURATION.publicId(), "Kotlin Madrid",
                                 new BigDecimal("90.00"), RECEIVED_AT),
                         new OfferEvaluationResponse(JAVA_CONFIGURATION.publicId(), "Java Madrid",
@@ -196,12 +232,10 @@ class OfferServiceTest {
                 Instant.parse("2026-01-10T08:00:00Z"));
         givenEvaluations(current, older);
 
-        OfferDetailResponse response = offerService.get(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID,
-                offer.getPublicId());
+        offerService.get(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, offer.getPublicId());
 
         assertThat(current.searchProcessOffer().isUnread()).isFalse();
         assertThat(older.searchProcessOffer().isUnread()).isTrue();
-        assertThat(response.unread()).isFalse();
     }
 
     @Test
@@ -212,14 +246,13 @@ class OfferServiceTest {
         ReflectionTestUtils.setField(current.searchProcessOffer(), "unread", false);
         givenEvaluations(current);
 
-        OfferDetailResponse response = offerService.get(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID,
-                offer.getPublicId());
+        offerService.get(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, offer.getPublicId());
 
         assertThat(current.searchProcessOffer().isUnread()).isFalse();
-        assertThat(response.unread()).isFalse();
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void get_evaluationsFromSeveralConfigurations_looksUpDistinctIdsOnce() {
         givenOwnProcess();
         Offer offer = newOffer("Java developer", OFFER_ID);
@@ -231,8 +264,35 @@ class OfferServiceTest {
         offerService.get(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, offer.getPublicId());
 
         // A single verify with a captor fails if the api is called more than once (for example, once per row).
-        verify(configurationApi).findReferencesByIds(configurationIdsCaptor.capture());
-        assertThat(configurationIdsCaptor.getValue()).containsExactlyInAnyOrder(3L, 4L, 5L);
+        ArgumentCaptor<Collection<Long>> captor = ArgumentCaptor.forClass(Collection.class);
+        verify(configurationApi).findReferencesByIds(captor.capture());
+        assertThat(captor.getValue()).containsExactlyInAnyOrder(3L, 4L, 5L);
+    }
+
+    @Test
+    void get_favouriteOffer_returnsFavouriteFromCurrentRowAndMarksItAsRead() {
+        givenOwnProcess();
+        Offer offer = newOffer("Java developer", OFFER_ID);
+        SearchProcessOfferRow current = favourite(row(offer, OFFER_ID, 4L, new BigDecimal("90.00"), RECEIVED_AT));
+        givenEvaluations(current);
+
+        OfferDetailResponse response = offerService.get(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID,
+                offer.getPublicId());
+
+        assertThat(response.favourite()).isTrue();
+        assertThat(current.searchProcessOffer().isUnread()).isFalse();
+    }
+
+    @Test
+    void get_notFavouriteOffer_returnsFavouriteFalse() {
+        givenOwnProcess();
+        Offer offer = newOffer("Java developer", OFFER_ID);
+        givenEvaluations(row(offer, OFFER_ID, 4L, new BigDecimal("90.00"), RECEIVED_AT));
+
+        OfferDetailResponse response = offerService.get(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID,
+                offer.getPublicId());
+
+        assertThat(response.favourite()).isFalse();
     }
 
     // Also covers an offer of another process: the lookup is scoped to the search process's id.
@@ -284,7 +344,11 @@ class OfferServiceTest {
         SearchProcessOffer searchProcessOffer =
                 new SearchProcessOffer(SEARCH_PROCESS_ID, offerId, configurationId, score);
         ReflectionTestUtils.setField(searchProcessOffer, "createdAt", receivedAt);
-        return new SearchProcessOfferRow(offer, searchProcessOffer);
+        return new SearchProcessOfferRow(offer, searchProcessOffer, false);
+    }
+
+    private SearchProcessOfferRow favourite(SearchProcessOfferRow row) {
+        return new SearchProcessOfferRow(row.offer(), row.searchProcessOffer(), true);
     }
 
     private Offer newOffer(String title, Long offerId) {

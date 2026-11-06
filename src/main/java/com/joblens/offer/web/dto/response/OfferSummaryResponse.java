@@ -8,7 +8,8 @@ import java.util.UUID;
 
 /**
  * Summary of the relation between an offer and a search process, not of the offer alone: the offer
- * data plus its current evaluation in that process (score, read state, configuration used).
+ * data plus its current evaluation in that process (score, read state, configuration used) and
+ * whether the offer is favourite in that process.
  */
 public record OfferSummaryResponse(
         UUID publicId,
@@ -24,6 +25,7 @@ public record OfferSummaryResponse(
         BigDecimal score,
         boolean unread,
         UUID configurationPublicId,
-        String configurationName
+        String configurationName,
+        boolean favourite
 ) {
 }

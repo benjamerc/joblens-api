@@ -20,18 +20,20 @@ public interface OfferMapper {
     @Mapping(target = "unread", source = "searchProcessOffer.unread")
     @Mapping(target = "configurationPublicId", source = "configuration.publicId")
     @Mapping(target = "configurationName", source = "configuration.name")
+    @Mapping(target = "favourite", source = "favourite")
     OfferSummaryResponse toSummary(Offer offer, SearchProcessOffer searchProcessOffer,
-                                   ConfigurationReference configuration);
+                                   ConfigurationReference configuration, boolean favourite);
 
     @Mapping(target = "publicId", source = "offer.publicId")
     @Mapping(target = "receivedAt", source = "searchProcessOffer.createdAt")
     @Mapping(target = "score", source = "searchProcessOffer.score")
-    @Mapping(target = "unread", source = "searchProcessOffer.unread")
     @Mapping(target = "configurationPublicId", source = "configuration.publicId")
     @Mapping(target = "configurationName", source = "configuration.name")
+    @Mapping(target = "favourite", source = "favourite")
     @Mapping(target = "evaluations", source = "evaluations")
     OfferDetailResponse toDetail(Offer offer, SearchProcessOffer searchProcessOffer,
-                                 ConfigurationReference configuration, List<OfferEvaluationResponse> evaluations);
+                                 ConfigurationReference configuration, boolean favourite,
+                                 List<OfferEvaluationResponse> evaluations);
 
     @Mapping(target = "configurationPublicId", source = "configuration.publicId")
     @Mapping(target = "configurationName", source = "configuration.name")
