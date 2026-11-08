@@ -31,21 +31,22 @@ public class OfferService {
     private final OfferMapper offerMapper;
 
     /**
-     * Returns the offers of a search process, newest first by the creation date of their latest
-     * evaluation (see {@link com.joblens.offer.domain.entity.SearchProcessOffer}). Each offer
-     * appears once, along with that evaluation, its configuration and whether it is favourite.
+     * Returns the offers of a search process, ordered by {@code sort} over their latest evaluation
+     * (see {@link com.joblens.offer.domain.entity.SearchProcessOffer}). Each offer appears once,
+     * along with that evaluation, its configuration and whether it is favourite.
      *
      * @param favourite {@code null} returns every offer, {@code true} only favourite ones and
      *                  {@code false} only non-favourite ones
+     * @param sort      the order of the offers, tie-breakers included (see {@link OfferSort})
      * @throws SearchProcessForOfferNotFoundException if the process is not found or not owned by the user
      */
     public List<OfferSummaryResponse> list(AuthenticatedUser authenticatedUser, UUID searchProcessPublicId,
-                                           Boolean favourite) {
+                                           Boolean favourite, OfferSort sort) {
         Long searchProcessId = searchProcessApi
                 .findOwnedSearchProcessIdByUser(searchProcessPublicId, authenticatedUser.id())
                 .orElseThrow(SearchProcessForOfferNotFoundException::new);
         List<SearchProcessOfferRow> rows = searchProcessOfferRepository
-                .findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId, favourite);
+                .findLatestBySearchProcessId(searchProcessId, favourite, sort.toSort());
         Set<Long> configurationIds = rows.stream()
                 .map(row -> row.searchProcessOffer().getId().getConfigurationId())
                 .collect(Collectors.toSet());

@@ -5,6 +5,7 @@ import com.joblens.offer.domain.entity.WorkMode;
 import com.joblens.offer.domain.exception.OfferNotFoundException;
 import com.joblens.offer.domain.exception.SearchProcessForOfferNotFoundException;
 import com.joblens.offer.domain.service.OfferService;
+import com.joblens.offer.domain.service.OfferSort;
 import com.joblens.offer.web.dto.response.OfferDetailResponse;
 import com.joblens.offer.web.dto.response.OfferEvaluationResponse;
 import com.joblens.offer.web.dto.response.OfferSummaryResponse;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.json.JsonCompareMode;
@@ -44,6 +46,7 @@ class OfferControllerTest {
     private static final UUID CONFIGURATION_ID = UUID.fromString("5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a");
     private static final String OFFERS_PATH = "/search-processes/" + SEARCH_PROCESS_ID + "/offers";
     private static final String OFFER_PATH = OFFERS_PATH + "/" + OFFER_ID;
+    private static final OfferSort DEFAULT_SORT = new OfferSort(OfferSort.Field.RECEIVED_AT, Sort.Direction.DESC);
 
     @Autowired
     private MockMvc mockMvc;
@@ -65,7 +68,7 @@ class OfferControllerTest {
     @Test
     void list_severalOffers_returns200WithOfferSummariesInServiceOrder() throws Exception {
         UUID otherId = UUID.fromString("1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e");
-        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null)).thenReturn(List.of(
+        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null, DEFAULT_SORT)).thenReturn(List.of(
                 new OfferSummaryResponse(OFFER_ID, "Java developer", "Java, Spring Boot, PostgreSQL", "3-5 years",
                         "Madrid", WorkMode.HYBRID, "LinkedIn", "Acme", Instant.parse("2026-01-05T08:00:00Z"),
                         Instant.parse("2026-01-15T10:00:00Z"), new BigDecimal("87.50"), true, CONFIGURATION_ID,
@@ -98,7 +101,7 @@ class OfferControllerTest {
 
     @Test
     void list_noOffers_returns200WithEmptyArray() throws Exception {
-        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null)).thenReturn(List.of());
+        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null, DEFAULT_SORT)).thenReturn(List.of());
 
         mockMvc.perform(authenticated(get(OFFERS_PATH)))
                 .andExpect(status().isOk())
@@ -108,7 +111,8 @@ class OfferControllerTest {
     // The mock returns an empty list for any other filter value, so the body proves which value reached the service.
     @Test
     void list_favouriteTrue_passesTrueFilterToService() throws Exception {
-        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, true)).thenReturn(List.of(summary(true)));
+        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, true, DEFAULT_SORT))
+                .thenReturn(List.of(summary(true)));
 
         mockMvc.perform(authenticated(get(OFFERS_PATH).param("favourite", "true")))
                 .andExpect(status().isOk())
@@ -119,7 +123,8 @@ class OfferControllerTest {
 
     @Test
     void list_favouriteFalse_passesFalseFilterToService() throws Exception {
-        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, false)).thenReturn(List.of(summary(false)));
+        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, false, DEFAULT_SORT))
+                .thenReturn(List.of(summary(false)));
 
         mockMvc.perform(authenticated(get(OFFERS_PATH).param("favourite", "false")))
                 .andExpect(status().isOk())
@@ -148,7 +153,7 @@ class OfferControllerTest {
 
     @Test
     void list_processNotFound_returns404SearchProcessNotFound() throws Exception {
-        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null))
+        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null, DEFAULT_SORT))
                 .thenThrow(new SearchProcessForOfferNotFoundException());
 
         expectError(mockMvc.perform(authenticated(get(OFFERS_PATH))), 404,

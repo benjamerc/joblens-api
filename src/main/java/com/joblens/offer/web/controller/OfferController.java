@@ -2,6 +2,7 @@ package com.joblens.offer.web.controller;
 
 import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.offer.domain.service.OfferService;
+import com.joblens.offer.domain.service.OfferSort;
 import com.joblens.offer.web.dto.response.OfferDetailResponse;
 import com.joblens.offer.web.dto.response.OfferSummaryResponse;
 import lombok.RequiredArgsConstructor;
@@ -27,8 +28,9 @@ public class OfferController {
     public ResponseEntity<List<OfferSummaryResponse>> list(
             @AuthenticationPrincipal AuthenticatedUser authenticatedUser,
             @PathVariable UUID searchProcessPublicId,
-            @RequestParam(required = false) Boolean favourite) {
-        return ResponseEntity.ok(offerService.list(authenticatedUser, searchProcessPublicId, favourite));
+            @RequestParam(required = false) Boolean favourite,
+            @RequestParam(defaultValue = "receivedAt,desc") OfferSort sort) {
+        return ResponseEntity.ok(offerService.list(authenticatedUser, searchProcessPublicId, favourite, sort));
     }
 
     @GetMapping("/{offerPublicId}")

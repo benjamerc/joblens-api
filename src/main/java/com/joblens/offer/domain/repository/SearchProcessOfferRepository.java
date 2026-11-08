@@ -2,6 +2,7 @@ package com.joblens.offer.domain.repository;
 
 import com.joblens.offer.domain.entity.SearchProcessOffer;
 import com.joblens.offer.domain.entity.SearchProcessOfferId;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -13,8 +14,8 @@ import java.util.UUID;
 public interface SearchProcessOfferRepository extends JpaRepository<SearchProcessOffer, SearchProcessOfferId> {
 
     /**
-     * Returns the {@link SearchProcessOfferRow}s of a search process, newest first. Each row contains
-     * an offer with its latest evaluation and whether it is favourite in the process.
+     * Returns the {@link SearchProcessOfferRow}s of a search process in the given order. Each row
+     * contains an offer with its latest evaluation and whether it is favourite in the process.
      * <p>
      * An offer can have several evaluations in the same process (one per configuration).
      * The {@code not exists} subquery keeps only the latest one for each offer; if two share
@@ -23,7 +24,9 @@ public interface SearchProcessOfferRepository extends JpaRepository<SearchProces
      * @param searchProcessId the search process whose offers are listed
      * @param favourite       filters by the favourite mark: {@code null} returns every offer,
      *                        {@code true} only favourite ones and {@code false} only non-favourite ones
-     * @return one row per offer, ordered by {@code createdAt} descending
+     * @param sort            the order of the rows; its properties use the query aliases
+     *                        {@code spo} (evaluation) and {@code o} (offer)
+     * @return one row per offer, ordered by {@code sort}
      */
     @Query("""
             select new com.joblens.offer.domain.repository.SearchProcessOfferRow(o, spo,
@@ -46,10 +49,9 @@ public interface SearchProcessOfferRepository extends JpaRepository<SearchProces
                     and (newer.createdAt > spo.createdAt
                          or (newer.createdAt = spo.createdAt
                              and newer.id.configurationId > spo.id.configurationId)))
-            order by spo.createdAt desc, o.id desc
             """)
-    List<SearchProcessOfferRow> findLatestBySearchProcessIdOrderByCreatedAtDesc(
-            @Param("searchProcessId") Long searchProcessId, @Param("favourite") Boolean favourite);
+    List<SearchProcessOfferRow> findLatestBySearchProcessId(@Param("searchProcessId") Long searchProcessId,
+                                                            @Param("favourite") Boolean favourite, Sort sort);
 
     /**
      * Returns every evaluation of an offer in a search process (one per configuration), newest first;

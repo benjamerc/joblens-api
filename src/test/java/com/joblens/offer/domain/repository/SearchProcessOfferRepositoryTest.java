@@ -4,10 +4,13 @@ import com.joblens.offer.domain.entity.FavouriteOffer;
 import com.joblens.offer.domain.entity.Offer;
 import com.joblens.offer.domain.entity.SearchProcessOffer;
 import com.joblens.offer.domain.entity.WorkMode;
+import com.joblens.offer.domain.service.OfferSort;
+import com.joblens.offer.domain.service.OfferSort.Field;
 import com.joblens.support.JpaSliceTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
+import org.springframework.data.domain.Sort;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -18,11 +21,13 @@ import static com.joblens.support.SqlFixtures.persistSearchProcess;
 import static com.joblens.support.SqlFixtures.persistUser;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.springframework.data.domain.Sort.Direction.DESC;
 
 @JpaSliceTest
 class SearchProcessOfferRepositoryTest {
 
     private static final BigDecimal SCORE = new BigDecimal("75.00");
+    private static final Sort DEFAULT_SORT = sort(Field.RECEIVED_AT, DESC);
 
     @Autowired
     private SearchProcessOfferRepository searchProcessOfferRepository;
@@ -30,10 +35,10 @@ class SearchProcessOfferRepositoryTest {
     @Autowired
     private TestEntityManager entityManager;
 
-    // findLatestBySearchProcessIdOrderByCreatedAtDesc
+    // findLatestBySearchProcessId
 
     @Test
-    void findLatestBySearchProcessIdOrderByCreatedAtDesc_rowsOfSeveralProcesses_returnsOnlyThatProcessRows() {
+    void findLatestBySearchProcessId_rowsOfSeveralProcesses_returnsOnlyThatProcessRows() {
         Long owner = persistUser(entityManager, "owner@example.com");
         Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
         Long otherSearchProcessId = persistSearchProcess(entityManager, owner, "Frontend jobs");
@@ -46,13 +51,13 @@ class SearchProcessOfferRepositoryTest {
         persistSearchProcessOffer(otherSearchProcessId, javaOffer.getId(), otherConfigurationId, SCORE);
         entityManager.clear();
 
-        assertThat(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId, null))
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, DEFAULT_SORT))
                 .extracting(row -> row.searchProcessOffer().getId().getSearchProcessId(), row -> row.offer().getTitle())
                 .containsExactly(tuple(searchProcessId, "Java developer"));
     }
 
     @Test
-    void findLatestBySearchProcessIdOrderByCreatedAtDesc_offersWithDifferentCreatedAt_returnsNewestFirst() {
+    void findLatestBySearchProcessId_offersWithDifferentCreatedAt_returnsNewestFirst() {
         Long owner = persistUser(entityManager, "owner@example.com");
         Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
         Long configurationId = persistConfiguration(searchProcessId);
@@ -71,13 +76,13 @@ class SearchProcessOfferRepositoryTest {
         setCreatedAt(middleRow, Instant.parse("2026-01-02T00:00:00Z"));
         entityManager.clear();
 
-        assertThat(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId, null))
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, DEFAULT_SORT))
                 .extracting(row -> row.offer().getTitle())
                 .containsExactly("Newest", "Middle", "Oldest");
     }
 
     @Test
-    void findLatestBySearchProcessIdOrderByCreatedAtDesc_offersWithSameCreatedAt_ordersByOfferIdDesc() {
+    void findLatestBySearchProcessId_offersWithSameCreatedAt_ordersByOfferIdDesc() {
         Long owner = persistUser(entityManager, "owner@example.com");
         Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
         Long configurationId = persistConfiguration(searchProcessId);
@@ -91,13 +96,13 @@ class SearchProcessOfferRepositoryTest {
         setCreatedAt(secondRow, sameCreatedAt);
         entityManager.clear();
 
-        assertThat(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId, null))
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, DEFAULT_SORT))
                 .extracting(row -> row.offer().getId())
                 .containsExactly(second.getId(), first.getId());
     }
 
     @Test
-    void findLatestBySearchProcessIdOrderByCreatedAtDesc_offerEvaluatedBySeveralConfigurations_returnsOfferOnceWithLatestRow() {
+    void findLatestBySearchProcessId_offerEvaluatedBySeveralConfigurations_returnsOfferOnceWithLatestRow() {
         Long owner = persistUser(entityManager, "owner@example.com");
         Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
         Long olderConfigurationId = persistConfiguration(searchProcessId);
@@ -112,7 +117,7 @@ class SearchProcessOfferRepositoryTest {
         entityManager.clear();
 
         List<SearchProcessOfferRow> rows =
-                searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId, null);
+                searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, DEFAULT_SORT);
 
         assertThat(rows).hasSize(1);
         SearchProcessOffer row = rows.getFirst().searchProcessOffer();
@@ -122,7 +127,7 @@ class SearchProcessOfferRepositoryTest {
     }
 
     @Test
-    void findLatestBySearchProcessIdOrderByCreatedAtDesc_offerRowsWithSameCreatedAt_returnsOfferOnceWithHigherConfigurationId() {
+    void findLatestBySearchProcessId_offerRowsWithSameCreatedAt_returnsOfferOnceWithHigherConfigurationId() {
         Long owner = persistUser(entityManager, "owner@example.com");
         Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
         Long lowerConfigurationId = persistConfiguration(searchProcessId);
@@ -139,7 +144,7 @@ class SearchProcessOfferRepositoryTest {
         entityManager.clear();
 
         List<SearchProcessOfferRow> rows =
-                searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId, null);
+                searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, DEFAULT_SORT);
 
         assertThat(rows).hasSize(1);
         SearchProcessOffer row = rows.getFirst().searchProcessOffer();
@@ -148,16 +153,16 @@ class SearchProcessOfferRepositoryTest {
     }
 
     @Test
-    void findLatestBySearchProcessIdOrderByCreatedAtDesc_noOffers_returnsEmptyList() {
+    void findLatestBySearchProcessId_noOffers_returnsEmptyList() {
         Long owner = persistUser(entityManager, "owner@example.com");
         Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
 
-        assertThat(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId, null))
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, DEFAULT_SORT))
                 .isEmpty();
     }
 
     @Test
-    void findLatestBySearchProcessIdOrderByCreatedAtDesc_offerRow_returnsOfferAndSearchProcessOffer() {
+    void findLatestBySearchProcessId_offerRow_returnsOfferAndSearchProcessOffer() {
         Long owner = persistUser(entityManager, "owner@example.com");
         Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
         Long configurationId = persistConfiguration(searchProcessId);
@@ -169,7 +174,7 @@ class SearchProcessOfferRepositoryTest {
         entityManager.clear();
 
         List<SearchProcessOfferRow> rows =
-                searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId, null);
+                searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, DEFAULT_SORT);
 
         assertThat(rows).hasSize(1);
         SearchProcessOfferRow row = rows.getFirst();
@@ -180,10 +185,10 @@ class SearchProcessOfferRepositoryTest {
     }
 
     @Test
-    void findLatestBySearchProcessIdOrderByCreatedAtDesc_nullFavouriteFilter_returnsAllOffersNewestFirstWithFavouriteFlag() {
+    void findLatestBySearchProcessId_nullFavouriteFilter_returnsAllOffersNewestFirstWithFavouriteFlag() {
         Long searchProcessId = persistProcessWithAlternatingFavourites();
 
-        assertThat(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId, null))
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, DEFAULT_SORT))
                 .extracting(row -> row.offer().getTitle(), SearchProcessOfferRow::favourite)
                 .containsExactly(
                         tuple("Newest", true),
@@ -193,25 +198,25 @@ class SearchProcessOfferRepositoryTest {
     }
 
     @Test
-    void findLatestBySearchProcessIdOrderByCreatedAtDesc_trueFavouriteFilter_returnsOnlyFavouriteOffersNewestFirst() {
+    void findLatestBySearchProcessId_trueFavouriteFilter_returnsOnlyFavouriteOffersNewestFirst() {
         Long searchProcessId = persistProcessWithAlternatingFavourites();
 
-        assertThat(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId, true))
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, true, DEFAULT_SORT))
                 .extracting(row -> row.offer().getTitle(), SearchProcessOfferRow::favourite)
                 .containsExactly(tuple("Newest", true), tuple("Third", true));
     }
 
     @Test
-    void findLatestBySearchProcessIdOrderByCreatedAtDesc_falseFavouriteFilter_returnsOnlyNonFavouriteOffersNewestFirst() {
+    void findLatestBySearchProcessId_falseFavouriteFilter_returnsOnlyNonFavouriteOffersNewestFirst() {
         Long searchProcessId = persistProcessWithAlternatingFavourites();
 
-        assertThat(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId, false))
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, false, DEFAULT_SORT))
                 .extracting(row -> row.offer().getTitle(), SearchProcessOfferRow::favourite)
                 .containsExactly(tuple("Second", false), tuple("Oldest", false));
     }
 
     @Test
-    void findLatestBySearchProcessIdOrderByCreatedAtDesc_favouriteOfferEvaluatedBySeveralConfigurations_returnsOfferOnceWithLatestRow() {
+    void findLatestBySearchProcessId_favouriteOfferEvaluatedBySeveralConfigurations_returnsOfferOnceWithLatestRow() {
         Long owner = persistUser(entityManager, "owner@example.com");
         Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
         Long olderConfigurationId = persistConfiguration(searchProcessId);
@@ -226,7 +231,7 @@ class SearchProcessOfferRepositoryTest {
         persistFavourite(searchProcessId, offer.getId());
         entityManager.clear();
 
-        assertThat(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId, true))
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, true, DEFAULT_SORT))
                 .extracting(row -> row.searchProcessOffer().getId().getConfigurationId(),
                         SearchProcessOfferRow::favourite)
                 .containsExactly(tuple(newerConfigurationId, true));
@@ -234,7 +239,7 @@ class SearchProcessOfferRepositoryTest {
 
     // The mark belongs to the (process, offer) pair, so no evaluation of a favourite offer is non-favourite.
     @Test
-    void findLatestBySearchProcessIdOrderByCreatedAtDesc_falseFilterAndFavouriteOfferEvaluatedBySeveralConfigurations_returnsEmptyList() {
+    void findLatestBySearchProcessId_falseFilterAndFavouriteOfferEvaluatedBySeveralConfigurations_returnsEmptyList() {
         Long owner = persistUser(entityManager, "owner@example.com");
         Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
         Long olderConfigurationId = persistConfiguration(searchProcessId);
@@ -249,12 +254,12 @@ class SearchProcessOfferRepositoryTest {
         persistFavourite(searchProcessId, offer.getId());
         entityManager.clear();
 
-        assertThat(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId, false))
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, false, DEFAULT_SORT))
                 .isEmpty();
     }
 
     @Test
-    void findLatestBySearchProcessIdOrderByCreatedAtDesc_offerFavouriteOnlyInOtherProcess_returnsOfferAsNotFavourite() {
+    void findLatestBySearchProcessId_offerFavouriteOnlyInOtherProcess_returnsOfferAsNotFavourite() {
         Long owner = persistUser(entityManager, "owner@example.com");
         Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
         Long otherSearchProcessId = persistSearchProcess(entityManager, owner, "Frontend jobs");
@@ -266,7 +271,7 @@ class SearchProcessOfferRepositoryTest {
         persistFavourite(otherSearchProcessId, offer.getId());
         entityManager.clear();
 
-        assertThat(searchProcessOfferRepository.findLatestBySearchProcessIdOrderByCreatedAtDesc(searchProcessId, null))
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, DEFAULT_SORT))
                 .extracting(row -> row.offer().getTitle(), SearchProcessOfferRow::favourite)
                 .containsExactly(tuple("Java developer", false));
     }
@@ -491,6 +496,10 @@ class SearchProcessOfferRepositoryTest {
                 "https://jobs.example.com/" + UUID.randomUUID(),
                 "Java, Spring Boot", "3-5 years", "Madrid", WorkMode.REMOTE, "LinkedIn", "Acme",
                 Instant.parse("2025-12-01T00:00:00Z")));
+    }
+
+    private static Sort sort(Field field, Sort.Direction direction) {
+        return new OfferSort(field, direction).toSort();
     }
 
     private SearchProcessOffer persistSearchProcessOffer(Long searchProcessId, Long offerId, Long configurationId,
