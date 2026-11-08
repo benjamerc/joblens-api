@@ -35,6 +35,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -191,6 +193,31 @@ class OfferServiceTest {
                 .containsExactly(tuple("Kotlin developer", false));
     }
 
+    @Test
+    void list_defaultSort_passesReceivedAtDescWithOfferIdTieBreakerToRepository() {
+        givenOwnProcess();
+        when(searchProcessOfferRepository.findLatestBySearchProcessId(eq(SEARCH_PROCESS_ID), isNull(), any()))
+                .thenReturn(List.of());
+
+        offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null, DEFAULT_SORT);
+
+        assertThat(sortPassedToRepository())
+                .isEqualTo(Sort.by(Sort.Order.desc("spo.createdAt"), Sort.Order.desc("o.id")));
+    }
+
+    @Test
+    void list_scoreAscSort_passesScoreAscWithDescTieBreakersToRepository() {
+        givenOwnProcess();
+        when(searchProcessOfferRepository.findLatestBySearchProcessId(eq(SEARCH_PROCESS_ID), isNull(), any()))
+                .thenReturn(List.of());
+
+        offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null,
+                new OfferSort(OfferSort.Field.SCORE, Sort.Direction.ASC));
+
+        assertThat(sortPassedToRepository()).isEqualTo(Sort.by(Sort.Order.asc("spo.score"),
+                Sort.Order.desc("spo.createdAt"), Sort.Order.desc("o.id")));
+    }
+
     // Also covers another user's process: the lookup is scoped to the authenticated user's id.
     @Test
     void list_processNotFoundForUser_throwsSearchProcessForOfferNotFoundException() {
@@ -326,6 +353,13 @@ class OfferServiceTest {
         when(searchProcessOfferRepository.findAllBySearchProcessIdAndOfferPublicIdOrderByCreatedAtDesc(
                 SEARCH_PROCESS_ID, rows[0].offer().getPublicId()))
                 .thenReturn(List.of(rows));
+    }
+
+    private Sort sortPassedToRepository() {
+        ArgumentCaptor<Sort> captor = ArgumentCaptor.forClass(Sort.class);
+        verify(searchProcessOfferRepository).findLatestBySearchProcessId(eq(SEARCH_PROCESS_ID), isNull(),
+                captor.capture());
+        return captor.getValue();
     }
 
     private void givenOwnProcess() {

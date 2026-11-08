@@ -12,6 +12,9 @@ import com.joblens.offer.web.dto.response.OfferSummaryResponse;
 import com.joblens.support.ImportWebSecurity;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.data.domain.Sort;
@@ -31,6 +34,7 @@ import static com.joblens.support.ApiErrorAssertions.expectUnauthorized;
 import static com.joblens.support.TestAuth.ACCESS_TOKEN;
 import static com.joblens.support.TestAuth.AUTHENTICATED_USER;
 import static com.joblens.support.TestAuth.authenticated;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -136,6 +140,84 @@ class OfferControllerTest {
     @Test
     void list_invalidFavourite_returns400InvalidRequestParameter() throws Exception {
         expectError(mockMvc.perform(authenticated(get(OFFERS_PATH).param("favourite", "maybe"))), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", OFFERS_PATH);
+
+        verifyNoInteractions(offerService);
+    }
+
+    @Test
+    void list_noSort_passesReceivedAtDescToService() throws Exception {
+        mockMvc.perform(authenticated(get(OFFERS_PATH)))
+                .andExpect(status().isOk());
+
+        verify(offerService).list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null,
+                new OfferSort(OfferSort.Field.RECEIVED_AT, Sort.Direction.DESC));
+    }
+
+    @Test
+    void list_emptySort_passesReceivedAtDescToService() throws Exception {
+        mockMvc.perform(authenticated(get(OFFERS_PATH).param("sort", "")))
+                .andExpect(status().isOk());
+
+        verify(offerService).list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null,
+                new OfferSort(OfferSort.Field.RECEIVED_AT, Sort.Direction.DESC));
+    }
+
+    // Values that only parse through OfferSortConverter, so they also prove the slice registers it.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            receivedAt,asc       | RECEIVED_AT      | ASC
+            receivedAt,desc      | RECEIVED_AT      | DESC
+            publicationDate,asc  | PUBLICATION_DATE | ASC
+            publicationDate,desc | PUBLICATION_DATE | DESC
+            score,asc            | SCORE            | ASC
+            score,desc           | SCORE            | DESC
+            """)
+    void list_validSort_passesParsedSortToService(String sort, OfferSort.Field field, Sort.Direction direction)
+            throws Exception {
+        mockMvc.perform(authenticated(get(OFFERS_PATH).param("sort", sort)))
+                .andExpect(status().isOk());
+
+        verify(offerService).list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null, new OfferSort(field, direction));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            score,ASC  | ASC
+            score,Desc | DESC
+            """)
+    void list_sortDirectionInAnyCase_passesDirectionToService(String sort, Sort.Direction direction)
+            throws Exception {
+        mockMvc.perform(authenticated(get(OFFERS_PATH).param("sort", sort)))
+                .andExpect(status().isOk());
+
+        verify(offerService).list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null,
+                new OfferSort(OfferSort.Field.SCORE, direction));
+    }
+
+    @Test
+    void list_sortWithoutDirection_passesDescToService() throws Exception {
+        mockMvc.perform(authenticated(get(OFFERS_PATH).param("sort", "score")))
+                .andExpect(status().isOk());
+
+        verify(offerService).list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null,
+                new OfferSort(OfferSort.Field.SCORE, Sort.Direction.DESC));
+    }
+
+    @Test
+    void list_sortAndFavourite_passesBothToService() throws Exception {
+        mockMvc.perform(authenticated(get(OFFERS_PATH).param("sort", "publicationDate,asc")
+                        .param("favourite", "true")))
+                .andExpect(status().isOk());
+
+        verify(offerService).list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, true,
+                new OfferSort(OfferSort.Field.PUBLICATION_DATE, Sort.Direction.ASC));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"pepe", "Score", "score,up", "score,", "score,asc,x"})
+    void list_invalidSort_returns400InvalidRequestParameter(String sort) throws Exception {
+        expectError(mockMvc.perform(authenticated(get(OFFERS_PATH).param("sort", sort))), 400,
                 "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", OFFERS_PATH);
 
         verifyNoInteractions(offerService);

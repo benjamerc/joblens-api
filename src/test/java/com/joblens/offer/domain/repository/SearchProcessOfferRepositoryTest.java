@@ -8,6 +8,8 @@ import com.joblens.offer.domain.service.OfferSort;
 import com.joblens.offer.domain.service.OfferSort.Field;
 import com.joblens.support.JpaSliceTest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.data.domain.Sort;
@@ -21,12 +23,14 @@ import static com.joblens.support.SqlFixtures.persistSearchProcess;
 import static com.joblens.support.SqlFixtures.persistUser;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.springframework.data.domain.Sort.Direction.ASC;
 import static org.springframework.data.domain.Sort.Direction.DESC;
 
 @JpaSliceTest
 class SearchProcessOfferRepositoryTest {
 
     private static final BigDecimal SCORE = new BigDecimal("75.00");
+    private static final Instant PUBLICATION_DATE = Instant.parse("2025-12-01T00:00:00Z");
     private static final Sort DEFAULT_SORT = sort(Field.RECEIVED_AT, DESC);
 
     @Autowired
@@ -276,6 +280,236 @@ class SearchProcessOfferRepositoryTest {
                 .containsExactly(tuple("Java developer", false));
     }
 
+    // findLatestBySearchProcessId: sort
+
+    @Test
+    void findLatestBySearchProcessId_publicationDateDesc_returnsNewestPublicationFirst() {
+        Long searchProcessId = persistProcessWithDistinctOrders();
+
+        assertThat(titles(searchProcessId, null, sort(Field.PUBLICATION_DATE, DESC)))
+                .containsExactly("C", "B", "A", "D");
+    }
+
+    @Test
+    void findLatestBySearchProcessId_publicationDateAsc_returnsOldestPublicationFirst() {
+        Long searchProcessId = persistProcessWithDistinctOrders();
+
+        assertThat(titles(searchProcessId, null, sort(Field.PUBLICATION_DATE, ASC)))
+                .containsExactly("D", "A", "B", "C");
+    }
+
+    @Test
+    void findLatestBySearchProcessId_receivedAtDesc_returnsNewestReceivedFirst() {
+        Long searchProcessId = persistProcessWithDistinctOrders();
+
+        assertThat(titles(searchProcessId, null, sort(Field.RECEIVED_AT, DESC)))
+                .containsExactly("B", "D", "A", "C");
+    }
+
+    @Test
+    void findLatestBySearchProcessId_receivedAtAsc_returnsOldestReceivedFirst() {
+        Long searchProcessId = persistProcessWithDistinctOrders();
+
+        assertThat(titles(searchProcessId, null, sort(Field.RECEIVED_AT, ASC)))
+                .containsExactly("C", "A", "D", "B");
+    }
+
+    @Test
+    void findLatestBySearchProcessId_scoreDesc_returnsHighestScoreFirst() {
+        Long searchProcessId = persistProcessWithDistinctOrders();
+
+        assertThat(titles(searchProcessId, null, sort(Field.SCORE, DESC)))
+                .containsExactly("A", "D", "B", "C");
+    }
+
+    @Test
+    void findLatestBySearchProcessId_scoreAsc_returnsLowestScoreFirst() {
+        Long searchProcessId = persistProcessWithDistinctOrders();
+
+        assertThat(titles(searchProcessId, null, sort(Field.SCORE, ASC)))
+                .containsExactly("C", "B", "D", "A");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "RECEIVED_AT, ASC", "RECEIVED_AT, DESC",
+            "PUBLICATION_DATE, ASC", "PUBLICATION_DATE, DESC",
+            "SCORE, ASC", "SCORE, DESC"})
+    void findLatestBySearchProcessId_anySortAndOfferEvaluatedBySeveralConfigurations_returnsOfferOnceWithLatestRow(
+            Field field, Sort.Direction direction) {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long olderConfigurationId = persistConfiguration(searchProcessId);
+        Long newerConfigurationId = persistConfiguration(searchProcessId);
+        Offer offer = persistOffer("Java developer");
+        persistEvaluation(searchProcessId, offer, newerConfigurationId, new BigDecimal("60.00"),
+                Instant.parse("2026-01-02T00:00:00Z"));
+        persistEvaluation(searchProcessId, offer, olderConfigurationId, new BigDecimal("90.00"),
+                Instant.parse("2026-01-01T00:00:00Z"));
+        entityManager.clear();
+
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null,
+                sort(field, direction)))
+                .extracting(row -> row.searchProcessOffer().getId().getConfigurationId())
+                .containsExactly(newerConfigurationId);
+    }
+
+    // If the older evaluation's score (95) were used, Java would come first.
+    @Test
+    void findLatestBySearchProcessId_scoreDescAndOlderEvaluationWithHigherScore_sortsByLatestEvaluationScore() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long olderConfigurationId = persistConfiguration(searchProcessId);
+        Long newerConfigurationId = persistConfiguration(searchProcessId);
+        Offer java = persistOffer("Java developer");
+        Offer kotlin = persistOffer("Kotlin developer");
+        persistEvaluation(searchProcessId, java, olderConfigurationId, new BigDecimal("95.00"),
+                Instant.parse("2026-01-01T00:00:00Z"));
+        persistEvaluation(searchProcessId, java, newerConfigurationId, new BigDecimal("50.00"),
+                Instant.parse("2026-01-02T00:00:00Z"));
+        persistEvaluation(searchProcessId, kotlin, olderConfigurationId, new BigDecimal("70.00"),
+                Instant.parse("2026-01-01T00:00:00Z"));
+        entityManager.clear();
+
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null,
+                sort(Field.SCORE, DESC)))
+                .extracting(row -> row.offer().getTitle(), row -> row.searchProcessOffer().getId().getConfigurationId())
+                .containsExactly(
+                        tuple("Kotlin developer", olderConfigurationId),
+                        tuple("Java developer", newerConfigurationId));
+    }
+
+    // Java's latest evaluation is the newest one, so sorting by evaluation date would put Java first.
+    @Test
+    void findLatestBySearchProcessId_publicationDateDescAndOfferEvaluatedBySeveralConfigurations_sortsByOfferPublicationDate() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long olderConfigurationId = persistConfiguration(searchProcessId);
+        Long newerConfigurationId = persistConfiguration(searchProcessId);
+        Offer java = persistOffer("Java developer", Instant.parse("2025-12-01T00:00:00Z"));
+        Offer kotlin = persistOffer("Kotlin developer", Instant.parse("2025-12-02T00:00:00Z"));
+        persistEvaluation(searchProcessId, java, olderConfigurationId, SCORE, Instant.parse("2026-01-01T00:00:00Z"));
+        persistEvaluation(searchProcessId, java, newerConfigurationId, SCORE, Instant.parse("2026-01-04T00:00:00Z"));
+        persistEvaluation(searchProcessId, kotlin, olderConfigurationId, SCORE, Instant.parse("2026-01-03T00:00:00Z"));
+        entityManager.clear();
+
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null,
+                sort(Field.PUBLICATION_DATE, DESC)))
+                .extracting(row -> row.offer().getTitle(), row -> row.searchProcessOffer().getId().getConfigurationId())
+                .containsExactly(
+                        tuple("Kotlin developer", olderConfigurationId),
+                        tuple("Java developer", newerConfigurationId));
+    }
+
+    // Ties stay newest received first and then highest offer id first, although the score is sorted asc.
+    @Test
+    void findLatestBySearchProcessId_scoreAscWithEqualScores_breaksTiesByReceivedAtDescThenOfferIdDesc() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long configurationId = persistConfiguration(searchProcessId);
+        Offer first = persistOffer("First");
+        Offer second = persistOffer("Second");
+        Offer third = persistOffer("Third");
+        Offer lowest = persistOffer("Lowest");
+        BigDecimal sameScore = new BigDecimal("70.00");
+        persistEvaluation(searchProcessId, first, configurationId, sameScore, Instant.parse("2026-01-03T00:00:00Z"));
+        persistEvaluation(searchProcessId, second, configurationId, sameScore, Instant.parse("2026-01-01T00:00:00Z"));
+        persistEvaluation(searchProcessId, third, configurationId, sameScore, Instant.parse("2026-01-01T00:00:00Z"));
+        persistEvaluation(searchProcessId, lowest, configurationId, new BigDecimal("60.00"),
+                Instant.parse("2026-01-02T00:00:00Z"));
+        entityManager.clear();
+
+        assertThat(titles(searchProcessId, null, sort(Field.SCORE, ASC)))
+                .containsExactly("Lowest", "First", "Third", "Second");
+    }
+
+    // Ties stay newest received first and then highest offer id first, although the date is sorted asc.
+    @Test
+    void findLatestBySearchProcessId_publicationDateAscWithEqualDates_breaksTiesByReceivedAtDescThenOfferIdDesc() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long configurationId = persistConfiguration(searchProcessId);
+        Instant samePublicationDate = Instant.parse("2025-12-01T00:00:00Z");
+        Offer first = persistOffer("First", samePublicationDate);
+        Offer second = persistOffer("Second", samePublicationDate);
+        Offer third = persistOffer("Third", samePublicationDate);
+        Offer earliest = persistOffer("Earliest", Instant.parse("2025-11-01T00:00:00Z"));
+        persistEvaluation(searchProcessId, first, configurationId, SCORE, Instant.parse("2026-01-03T00:00:00Z"));
+        persistEvaluation(searchProcessId, second, configurationId, SCORE, Instant.parse("2026-01-01T00:00:00Z"));
+        persistEvaluation(searchProcessId, third, configurationId, SCORE, Instant.parse("2026-01-01T00:00:00Z"));
+        persistEvaluation(searchProcessId, earliest, configurationId, SCORE, Instant.parse("2026-01-02T00:00:00Z"));
+        entityManager.clear();
+
+        assertThat(titles(searchProcessId, null, sort(Field.PUBLICATION_DATE, ASC)))
+                .containsExactly("Earliest", "First", "Third", "Second");
+    }
+
+    // The offer id tie-breaker stays desc, although the received date is sorted asc.
+    @Test
+    void findLatestBySearchProcessId_receivedAtAscWithEqualReceivedAt_breaksTiesByOfferIdDesc() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long configurationId = persistConfiguration(searchProcessId);
+        Offer first = persistOffer("First");
+        Offer second = persistOffer("Second");
+        Offer oldest = persistOffer("Oldest");
+        persistEvaluation(searchProcessId, first, configurationId, SCORE, Instant.parse("2026-01-02T00:00:00Z"));
+        persistEvaluation(searchProcessId, second, configurationId, SCORE, Instant.parse("2026-01-02T00:00:00Z"));
+        persistEvaluation(searchProcessId, oldest, configurationId, SCORE, Instant.parse("2026-01-01T00:00:00Z"));
+        entityManager.clear();
+
+        assertThat(titles(searchProcessId, null, sort(Field.RECEIVED_AT, ASC)))
+                .containsExactly("Oldest", "Second", "First");
+    }
+
+    @Test
+    void findLatestBySearchProcessId_scoreDescAndNullFavouriteFilter_returnsAllOffersByHighestScoreWithFavouriteFlag() {
+        Long searchProcessId = persistProcessWithDistinctOrders();
+
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null,
+                sort(Field.SCORE, DESC)))
+                .extracting(row -> row.offer().getTitle(), SearchProcessOfferRow::favourite)
+                .containsExactly(tuple("A", true), tuple("D", false), tuple("B", false), tuple("C", true));
+    }
+
+    @Test
+    void findLatestBySearchProcessId_scoreDescAndTrueFavouriteFilter_returnsOnlyFavouriteOffersByHighestScore() {
+        Long searchProcessId = persistProcessWithDistinctOrders();
+
+        assertThat(titles(searchProcessId, true, sort(Field.SCORE, DESC))).containsExactly("A", "C");
+    }
+
+    @Test
+    void findLatestBySearchProcessId_scoreDescAndFalseFavouriteFilter_returnsOnlyNonFavouriteOffersByHighestScore() {
+        Long searchProcessId = persistProcessWithDistinctOrders();
+
+        assertThat(titles(searchProcessId, false, sort(Field.SCORE, DESC))).containsExactly("D", "B");
+    }
+
+    @Test
+    void findLatestBySearchProcessId_publicationDateAscAndNullFavouriteFilter_returnsAllOffersByOldestPublicationWithFavouriteFlag() {
+        Long searchProcessId = persistProcessWithDistinctOrders();
+
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null,
+                sort(Field.PUBLICATION_DATE, ASC)))
+                .extracting(row -> row.offer().getTitle(), SearchProcessOfferRow::favourite)
+                .containsExactly(tuple("D", false), tuple("A", true), tuple("B", false), tuple("C", true));
+    }
+
+    @Test
+    void findLatestBySearchProcessId_publicationDateAscAndTrueFavouriteFilter_returnsOnlyFavouriteOffersByOldestPublication() {
+        Long searchProcessId = persistProcessWithDistinctOrders();
+
+        assertThat(titles(searchProcessId, true, sort(Field.PUBLICATION_DATE, ASC))).containsExactly("A", "C");
+    }
+
+    @Test
+    void findLatestBySearchProcessId_publicationDateAscAndFalseFavouriteFilter_returnsOnlyNonFavouriteOffersByOldestPublication() {
+        Long searchProcessId = persistProcessWithDistinctOrders();
+
+        assertThat(titles(searchProcessId, false, sort(Field.PUBLICATION_DATE, ASC))).containsExactly("D", "B");
+    }
+
     // findAllBySearchProcessIdAndOfferPublicIdOrderByCreatedAtDesc
 
     @Test
@@ -492,14 +726,55 @@ class SearchProcessOfferRepositoryTest {
     }
 
     private Offer persistOffer(String title) {
+        return persistOffer(title, PUBLICATION_DATE);
+    }
+
+    private Offer persistOffer(String title, Instant publicationDate) {
         return entityManager.persistAndFlush(new Offer(title, "Description",
                 "https://jobs.example.com/" + UUID.randomUUID(),
                 "Java, Spring Boot", "3-5 years", "Madrid", WorkMode.REMOTE, "LinkedIn", "Acme",
-                Instant.parse("2025-12-01T00:00:00Z")));
+                publicationDate));
+    }
+
+    private void persistEvaluation(Long searchProcessId, Offer offer, Long configurationId, BigDecimal score,
+                                   Instant receivedAt) {
+        setCreatedAt(persistSearchProcessOffer(searchProcessId, offer.getId(), configurationId, score), receivedAt);
+    }
+
+    // Four offers inserted in the order A, B, C, D (ascending ids). Received date, publication date and score
+    // each give a different order, none of them equal to the id order or its reverse:
+    // receivedAt desc B, D, A, C; publicationDate desc C, B, A, D; score desc A, D, B, C.
+    // A and C are favourite.
+    private Long persistProcessWithDistinctOrders() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long configurationId = persistConfiguration(searchProcessId);
+        Offer a = persistOffer("A", Instant.parse("2025-12-02T00:00:00Z"));
+        Offer b = persistOffer("B", Instant.parse("2025-12-03T00:00:00Z"));
+        Offer c = persistOffer("C", Instant.parse("2025-12-04T00:00:00Z"));
+        Offer d = persistOffer("D", Instant.parse("2025-12-01T00:00:00Z"));
+        persistEvaluation(searchProcessId, a, configurationId, new BigDecimal("90.00"),
+                Instant.parse("2026-01-02T00:00:00Z"));
+        persistEvaluation(searchProcessId, b, configurationId, new BigDecimal("70.00"),
+                Instant.parse("2026-01-04T00:00:00Z"));
+        persistEvaluation(searchProcessId, c, configurationId, new BigDecimal("60.00"),
+                Instant.parse("2026-01-01T00:00:00Z"));
+        persistEvaluation(searchProcessId, d, configurationId, new BigDecimal("80.00"),
+                Instant.parse("2026-01-03T00:00:00Z"));
+        persistFavourite(searchProcessId, a.getId());
+        persistFavourite(searchProcessId, c.getId());
+        entityManager.clear();
+        return searchProcessId;
     }
 
     private static Sort sort(Field field, Sort.Direction direction) {
         return new OfferSort(field, direction).toSort();
+    }
+
+    private List<String> titles(Long searchProcessId, Boolean favourite, Sort sort) {
+        return searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, favourite, sort).stream()
+                .map(row -> row.offer().getTitle())
+                .toList();
     }
 
     private SearchProcessOffer persistSearchProcessOffer(Long searchProcessId, Long offerId, Long configurationId,
