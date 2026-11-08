@@ -2,7 +2,8 @@ package com.joblens.offer.domain.repository;
 
 import com.joblens.offer.domain.entity.SearchProcessOffer;
 import com.joblens.offer.domain.entity.SearchProcessOfferId;
-import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -14,7 +15,7 @@ import java.util.UUID;
 public interface SearchProcessOfferRepository extends JpaRepository<SearchProcessOffer, SearchProcessOfferId> {
 
     /**
-     * Returns the {@link SearchProcessOfferRow}s of a search process in the given order. Each row
+     * Returns a page of the {@link SearchProcessOfferRow}s of a search process in the given order. Each row
      * contains an offer with its latest evaluation and whether it is favourite in the process.
      * <p>
      * An offer can have several evaluations in the same process (one per configuration).
@@ -24,9 +25,10 @@ public interface SearchProcessOfferRepository extends JpaRepository<SearchProces
      * @param searchProcessId the search process whose offers are listed
      * @param favourite       filters by the favourite mark: {@code null} returns every offer,
      *                        {@code true} only favourite ones and {@code false} only non-favourite ones
-     * @param sort            the order of the rows; its properties use the query aliases
-     *                        {@code spo} (evaluation) and {@code o} (offer)
-     * @return one row per offer, ordered by {@code sort}
+     * @param pageable        the page to return and the order of the rows; its sort properties use
+     *                        the query aliases {@code spo} (evaluation) and {@code o} (offer)
+     * @return one row per offer, ordered by the sort of {@code pageable}; the page total is derived
+     *         by Spring Data from the same query
      */
     @Query("""
             select new com.joblens.offer.domain.repository.SearchProcessOfferRow(o, spo,
@@ -50,8 +52,9 @@ public interface SearchProcessOfferRepository extends JpaRepository<SearchProces
                          or (newer.createdAt = spo.createdAt
                              and newer.id.configurationId > spo.id.configurationId)))
             """)
-    List<SearchProcessOfferRow> findLatestBySearchProcessId(@Param("searchProcessId") Long searchProcessId,
-                                                            @Param("favourite") Boolean favourite, Sort sort);
+    Page<SearchProcessOfferRow> findLatestBySearchProcessId(@Param("searchProcessId") Long searchProcessId,
+                                                            @Param("favourite") Boolean favourite,
+                                                            Pageable pageable);
 
     /**
      * Returns every evaluation of an offer in a search process (one per configuration), newest first;

@@ -1,6 +1,7 @@
 package com.joblens.offer.web.controller;
 
 import com.joblens.authentication.api.AccessTokenAuthenticator;
+import com.joblens.infrastructure.web.PageResponse;
 import com.joblens.offer.domain.entity.WorkMode;
 import com.joblens.offer.domain.exception.OfferNotFoundException;
 import com.joblens.offer.domain.exception.SearchProcessForOfferNotFoundException;
@@ -72,7 +73,7 @@ class OfferControllerTest {
     @Test
     void list_severalOffers_returns200WithOfferSummariesInServiceOrder() throws Exception {
         UUID otherId = UUID.fromString("1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e");
-        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null, DEFAULT_SORT)).thenReturn(List.of(
+        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null, DEFAULT_SORT, 0, 20)).thenReturn(page(
                 new OfferSummaryResponse(OFFER_ID, "Java developer", "Java, Spring Boot, PostgreSQL", "3-5 years",
                         "Madrid", WorkMode.HYBRID, "LinkedIn", "Acme", Instant.parse("2026-01-05T08:00:00Z"),
                         Instant.parse("2026-01-15T10:00:00Z"), new BigDecimal("87.50"), true, CONFIGURATION_ID,
@@ -86,54 +87,58 @@ class OfferControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(content().json("""
-                        [{"publicId": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f", "title": "Java developer",
-                          "technologies": "Java, Spring Boot, PostgreSQL", "experience": "3-5 years",
-                          "location": "Madrid", "workMode": "HYBRID", "jobPlatform": "LinkedIn",
-                          "advertiser": "Acme", "publicationDate": "2026-01-05T08:00:00Z",
-                          "receivedAt": "2026-01-15T10:00:00Z", "score": 87.50, "unread": true,
-                          "configurationPublicId": "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a",
-                          "configurationName": "Java Madrid", "favourite": true},
-                         {"publicId": "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e", "title": "Kotlin developer",
-                          "technologies": "Kotlin", "experience": "1-3 years", "location": "Barcelona",
-                          "workMode": "REMOTE", "jobPlatform": "InfoJobs", "advertiser": "Globex",
-                          "publicationDate": "2026-01-02T08:00:00Z", "receivedAt": "2026-01-10T08:00:00Z",
-                          "score": 60.00, "unread": false,
-                          "configurationPublicId": "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a",
-                          "configurationName": "Java Madrid", "favourite": false}]
+                        {"content": [
+                          {"publicId": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f", "title": "Java developer",
+                           "technologies": "Java, Spring Boot, PostgreSQL", "experience": "3-5 years",
+                           "location": "Madrid", "workMode": "HYBRID", "jobPlatform": "LinkedIn",
+                           "advertiser": "Acme", "publicationDate": "2026-01-05T08:00:00Z",
+                           "receivedAt": "2026-01-15T10:00:00Z", "score": 87.50, "unread": true,
+                           "configurationPublicId": "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a",
+                           "configurationName": "Java Madrid", "favourite": true},
+                          {"publicId": "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e", "title": "Kotlin developer",
+                           "technologies": "Kotlin", "experience": "1-3 years", "location": "Barcelona",
+                           "workMode": "REMOTE", "jobPlatform": "InfoJobs", "advertiser": "Globex",
+                           "publicationDate": "2026-01-02T08:00:00Z", "receivedAt": "2026-01-10T08:00:00Z",
+                           "score": 60.00, "unread": false,
+                           "configurationPublicId": "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a",
+                           "configurationName": "Java Madrid", "favourite": false}],
+                         "page": 0, "size": 20, "totalElements": 2, "totalPages": 1}
                         """, JsonCompareMode.STRICT));
     }
 
     @Test
     void list_noOffers_returns200WithEmptyArray() throws Exception {
-        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null, DEFAULT_SORT)).thenReturn(List.of());
+        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null, DEFAULT_SORT, 0, 20)).thenReturn(page());
 
         mockMvc.perform(authenticated(get(OFFERS_PATH)))
                 .andExpect(status().isOk())
-                .andExpect(content().json("[]"));
+                .andExpect(content().json("""
+                        {"content": []}
+                        """));
     }
 
-    // The mock returns an empty list for any other filter value, so the body proves which value reached the service.
+    // The mock returns no body for any other filter value, so the body proves which value reached the service.
     @Test
     void list_favouriteTrue_passesTrueFilterToService() throws Exception {
-        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, true, DEFAULT_SORT))
-                .thenReturn(List.of(summary(true)));
+        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, true, DEFAULT_SORT, 0, 20))
+                .thenReturn(page(summary(true)));
 
         mockMvc.perform(authenticated(get(OFFERS_PATH).param("favourite", "true")))
                 .andExpect(status().isOk())
                 .andExpect(content().json("""
-                        [{"publicId": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f", "favourite": true}]
+                        {"content": [{"publicId": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f", "favourite": true}]}
                         """));
     }
 
     @Test
     void list_favouriteFalse_passesFalseFilterToService() throws Exception {
-        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, false, DEFAULT_SORT))
-                .thenReturn(List.of(summary(false)));
+        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, false, DEFAULT_SORT, 0, 20))
+                .thenReturn(page(summary(false)));
 
         mockMvc.perform(authenticated(get(OFFERS_PATH).param("favourite", "false")))
                 .andExpect(status().isOk())
                 .andExpect(content().json("""
-                        [{"publicId": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f", "favourite": false}]
+                        {"content": [{"publicId": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f", "favourite": false}]}
                         """));
     }
 
@@ -151,7 +156,7 @@ class OfferControllerTest {
                 .andExpect(status().isOk());
 
         verify(offerService).list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null,
-                new OfferSort(OfferSort.Field.RECEIVED_AT, Sort.Direction.DESC));
+                new OfferSort(OfferSort.Field.RECEIVED_AT, Sort.Direction.DESC), 0, 20);
     }
 
     @Test
@@ -160,7 +165,7 @@ class OfferControllerTest {
                 .andExpect(status().isOk());
 
         verify(offerService).list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null,
-                new OfferSort(OfferSort.Field.RECEIVED_AT, Sort.Direction.DESC));
+                new OfferSort(OfferSort.Field.RECEIVED_AT, Sort.Direction.DESC), 0, 20);
     }
 
     // Values that only parse through OfferSortConverter, so they also prove the slice registers it.
@@ -178,7 +183,8 @@ class OfferControllerTest {
         mockMvc.perform(authenticated(get(OFFERS_PATH).param("sort", sort)))
                 .andExpect(status().isOk());
 
-        verify(offerService).list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null, new OfferSort(field, direction));
+        verify(offerService).list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null, new OfferSort(field, direction), 0,
+                20);
     }
 
     @ParameterizedTest
@@ -192,7 +198,7 @@ class OfferControllerTest {
                 .andExpect(status().isOk());
 
         verify(offerService).list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null,
-                new OfferSort(OfferSort.Field.SCORE, direction));
+                new OfferSort(OfferSort.Field.SCORE, direction), 0, 20);
     }
 
     @Test
@@ -201,7 +207,7 @@ class OfferControllerTest {
                 .andExpect(status().isOk());
 
         verify(offerService).list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null,
-                new OfferSort(OfferSort.Field.SCORE, Sort.Direction.DESC));
+                new OfferSort(OfferSort.Field.SCORE, Sort.Direction.DESC), 0, 20);
     }
 
     @Test
@@ -211,7 +217,7 @@ class OfferControllerTest {
                 .andExpect(status().isOk());
 
         verify(offerService).list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, true,
-                new OfferSort(OfferSort.Field.PUBLICATION_DATE, Sort.Direction.ASC));
+                new OfferSort(OfferSort.Field.PUBLICATION_DATE, Sort.Direction.ASC), 0, 20);
     }
 
     @ParameterizedTest
@@ -235,7 +241,7 @@ class OfferControllerTest {
 
     @Test
     void list_processNotFound_returns404SearchProcessNotFound() throws Exception {
-        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null, DEFAULT_SORT))
+        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null, DEFAULT_SORT, 0, 20))
                 .thenThrow(new SearchProcessForOfferNotFoundException());
 
         expectError(mockMvc.perform(authenticated(get(OFFERS_PATH))), 404,
@@ -322,6 +328,11 @@ class OfferControllerTest {
         expectUnauthorized(mockMvc.perform(get(OFFER_PATH)), OFFER_PATH);
 
         verifyNoInteractions(offerService);
+    }
+
+    // A single page of the default request holding exactly these offers.
+    private PageResponse<OfferSummaryResponse> page(OfferSummaryResponse... offers) {
+        return new PageResponse<>(List.of(offers), 0, 20, offers.length, 1);
     }
 
     private OfferSummaryResponse summary(boolean favourite) {

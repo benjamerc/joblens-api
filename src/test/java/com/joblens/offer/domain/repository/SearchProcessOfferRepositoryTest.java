@@ -12,6 +12,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 
 import java.math.BigDecimal;
@@ -32,6 +34,7 @@ class SearchProcessOfferRepositoryTest {
     private static final BigDecimal SCORE = new BigDecimal("75.00");
     private static final Instant PUBLICATION_DATE = Instant.parse("2025-12-01T00:00:00Z");
     private static final Sort DEFAULT_SORT = sort(Field.RECEIVED_AT, DESC);
+    private static final Pageable ALL_ROWS = allRows(DEFAULT_SORT);
 
     @Autowired
     private SearchProcessOfferRepository searchProcessOfferRepository;
@@ -55,7 +58,7 @@ class SearchProcessOfferRepositoryTest {
         persistSearchProcessOffer(otherSearchProcessId, javaOffer.getId(), otherConfigurationId, SCORE);
         entityManager.clear();
 
-        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, DEFAULT_SORT))
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, ALL_ROWS))
                 .extracting(row -> row.searchProcessOffer().getId().getSearchProcessId(), row -> row.offer().getTitle())
                 .containsExactly(tuple(searchProcessId, "Java developer"));
     }
@@ -80,7 +83,7 @@ class SearchProcessOfferRepositoryTest {
         setCreatedAt(middleRow, Instant.parse("2026-01-02T00:00:00Z"));
         entityManager.clear();
 
-        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, DEFAULT_SORT))
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, ALL_ROWS))
                 .extracting(row -> row.offer().getTitle())
                 .containsExactly("Newest", "Middle", "Oldest");
     }
@@ -100,7 +103,7 @@ class SearchProcessOfferRepositoryTest {
         setCreatedAt(secondRow, sameCreatedAt);
         entityManager.clear();
 
-        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, DEFAULT_SORT))
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, ALL_ROWS))
                 .extracting(row -> row.offer().getId())
                 .containsExactly(second.getId(), first.getId());
     }
@@ -121,7 +124,7 @@ class SearchProcessOfferRepositoryTest {
         entityManager.clear();
 
         List<SearchProcessOfferRow> rows =
-                searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, DEFAULT_SORT);
+                searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, ALL_ROWS).getContent();
 
         assertThat(rows).hasSize(1);
         SearchProcessOffer row = rows.getFirst().searchProcessOffer();
@@ -148,7 +151,7 @@ class SearchProcessOfferRepositoryTest {
         entityManager.clear();
 
         List<SearchProcessOfferRow> rows =
-                searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, DEFAULT_SORT);
+                searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, ALL_ROWS).getContent();
 
         assertThat(rows).hasSize(1);
         SearchProcessOffer row = rows.getFirst().searchProcessOffer();
@@ -161,7 +164,7 @@ class SearchProcessOfferRepositoryTest {
         Long owner = persistUser(entityManager, "owner@example.com");
         Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
 
-        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, DEFAULT_SORT))
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, ALL_ROWS))
                 .isEmpty();
     }
 
@@ -178,7 +181,7 @@ class SearchProcessOfferRepositoryTest {
         entityManager.clear();
 
         List<SearchProcessOfferRow> rows =
-                searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, DEFAULT_SORT);
+                searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, ALL_ROWS).getContent();
 
         assertThat(rows).hasSize(1);
         SearchProcessOfferRow row = rows.getFirst();
@@ -192,7 +195,7 @@ class SearchProcessOfferRepositoryTest {
     void findLatestBySearchProcessId_nullFavouriteFilter_returnsAllOffersNewestFirstWithFavouriteFlag() {
         Long searchProcessId = persistProcessWithAlternatingFavourites();
 
-        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, DEFAULT_SORT))
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, ALL_ROWS))
                 .extracting(row -> row.offer().getTitle(), SearchProcessOfferRow::favourite)
                 .containsExactly(
                         tuple("Newest", true),
@@ -205,7 +208,7 @@ class SearchProcessOfferRepositoryTest {
     void findLatestBySearchProcessId_trueFavouriteFilter_returnsOnlyFavouriteOffersNewestFirst() {
         Long searchProcessId = persistProcessWithAlternatingFavourites();
 
-        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, true, DEFAULT_SORT))
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, true, ALL_ROWS))
                 .extracting(row -> row.offer().getTitle(), SearchProcessOfferRow::favourite)
                 .containsExactly(tuple("Newest", true), tuple("Third", true));
     }
@@ -214,7 +217,7 @@ class SearchProcessOfferRepositoryTest {
     void findLatestBySearchProcessId_falseFavouriteFilter_returnsOnlyNonFavouriteOffersNewestFirst() {
         Long searchProcessId = persistProcessWithAlternatingFavourites();
 
-        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, false, DEFAULT_SORT))
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, false, ALL_ROWS))
                 .extracting(row -> row.offer().getTitle(), SearchProcessOfferRow::favourite)
                 .containsExactly(tuple("Second", false), tuple("Oldest", false));
     }
@@ -235,7 +238,7 @@ class SearchProcessOfferRepositoryTest {
         persistFavourite(searchProcessId, offer.getId());
         entityManager.clear();
 
-        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, true, DEFAULT_SORT))
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, true, ALL_ROWS))
                 .extracting(row -> row.searchProcessOffer().getId().getConfigurationId(),
                         SearchProcessOfferRow::favourite)
                 .containsExactly(tuple(newerConfigurationId, true));
@@ -258,7 +261,7 @@ class SearchProcessOfferRepositoryTest {
         persistFavourite(searchProcessId, offer.getId());
         entityManager.clear();
 
-        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, false, DEFAULT_SORT))
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, false, ALL_ROWS))
                 .isEmpty();
     }
 
@@ -275,7 +278,7 @@ class SearchProcessOfferRepositoryTest {
         persistFavourite(otherSearchProcessId, offer.getId());
         entityManager.clear();
 
-        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, DEFAULT_SORT))
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, ALL_ROWS))
                 .extracting(row -> row.offer().getTitle(), SearchProcessOfferRow::favourite)
                 .containsExactly(tuple("Java developer", false));
     }
@@ -349,7 +352,7 @@ class SearchProcessOfferRepositoryTest {
         entityManager.clear();
 
         assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null,
-                sort(field, direction)))
+                allRows(sort(field, direction))))
                 .extracting(row -> row.searchProcessOffer().getId().getConfigurationId())
                 .containsExactly(newerConfigurationId);
     }
@@ -372,7 +375,7 @@ class SearchProcessOfferRepositoryTest {
         entityManager.clear();
 
         assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null,
-                sort(Field.SCORE, DESC)))
+                allRows(sort(Field.SCORE, DESC))))
                 .extracting(row -> row.offer().getTitle(), row -> row.searchProcessOffer().getId().getConfigurationId())
                 .containsExactly(
                         tuple("Kotlin developer", olderConfigurationId),
@@ -394,7 +397,7 @@ class SearchProcessOfferRepositoryTest {
         entityManager.clear();
 
         assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null,
-                sort(Field.PUBLICATION_DATE, DESC)))
+                allRows(sort(Field.PUBLICATION_DATE, DESC))))
                 .extracting(row -> row.offer().getTitle(), row -> row.searchProcessOffer().getId().getConfigurationId())
                 .containsExactly(
                         tuple("Kotlin developer", olderConfigurationId),
@@ -467,7 +470,7 @@ class SearchProcessOfferRepositoryTest {
         Long searchProcessId = persistProcessWithDistinctOrders();
 
         assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null,
-                sort(Field.SCORE, DESC)))
+                allRows(sort(Field.SCORE, DESC))))
                 .extracting(row -> row.offer().getTitle(), SearchProcessOfferRow::favourite)
                 .containsExactly(tuple("A", true), tuple("D", false), tuple("B", false), tuple("C", true));
     }
@@ -491,7 +494,7 @@ class SearchProcessOfferRepositoryTest {
         Long searchProcessId = persistProcessWithDistinctOrders();
 
         assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null,
-                sort(Field.PUBLICATION_DATE, ASC)))
+                allRows(sort(Field.PUBLICATION_DATE, ASC))))
                 .extracting(row -> row.offer().getTitle(), SearchProcessOfferRow::favourite)
                 .containsExactly(tuple("D", false), tuple("A", true), tuple("B", false), tuple("C", true));
     }
@@ -771,8 +774,14 @@ class SearchProcessOfferRepositoryTest {
         return new OfferSort(field, direction).toSort();
     }
 
+    // A single page larger than any fixture, for the tests that check content and order, not paging.
+    private static Pageable allRows(Sort sort) {
+        return PageRequest.of(0, 100, sort);
+    }
+
     private List<String> titles(Long searchProcessId, Boolean favourite, Sort sort) {
-        return searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, favourite, sort).stream()
+        return searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, favourite, allRows(sort))
+                .stream()
                 .map(row -> row.offer().getTitle())
                 .toList();
     }

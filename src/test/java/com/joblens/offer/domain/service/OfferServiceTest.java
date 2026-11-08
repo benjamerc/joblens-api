@@ -20,6 +20,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -61,6 +65,9 @@ class OfferServiceTest {
     private static final ConfigurationReference KOTLIN_CONFIGURATION =
             new ConfigurationReference(4L, UUID.randomUUID(), "Kotlin Madrid");
     private static final OfferSort DEFAULT_SORT = new OfferSort(OfferSort.Field.RECEIVED_AT, Sort.Direction.DESC);
+    private static final int PAGE = 0;
+    private static final int SIZE = 20;
+    private static final Pageable DEFAULT_PAGEABLE = PageRequest.of(PAGE, SIZE, DEFAULT_SORT.toSort());
 
     @Mock
     private SearchProcessOfferRepository searchProcessOfferRepository;
@@ -87,12 +94,13 @@ class OfferServiceTest {
         SearchProcessOfferRow newest = row("Java developer", 11L, 3L, new BigDecimal("90.00"), RECEIVED_AT);
         SearchProcessOfferRow oldest = row("Kotlin developer", 12L, 3L, new BigDecimal("60.00"),
                 Instant.parse("2026-01-10T08:00:00Z"));
-        when(searchProcessOfferRepository.findLatestBySearchProcessId(SEARCH_PROCESS_ID, null, DEFAULT_SORT.toSort()))
-                .thenReturn(List.of(newest, oldest));
+        when(searchProcessOfferRepository.findLatestBySearchProcessId(SEARCH_PROCESS_ID, null, DEFAULT_PAGEABLE))
+                .thenReturn(page(newest, oldest));
         when(configurationApi.findReferencesByIds(any())).thenReturn(Map.of(3L, JAVA_CONFIGURATION));
 
-        List<OfferSummaryResponse> responses = 
-                offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null, DEFAULT_SORT);
+        List<OfferSummaryResponse> responses =
+                offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null, DEFAULT_SORT, PAGE, SIZE)
+                        .content();
 
         assertThat(responses).containsExactly(
                 new OfferSummaryResponse(newest.offer().getPublicId(), "Java developer", TECHNOLOGIES, EXPERIENCE,
@@ -111,13 +119,14 @@ class OfferServiceTest {
         SearchProcessOfferRow java = row("Java developer", 11L, 3L, new BigDecimal("90.00"), RECEIVED_AT);
         SearchProcessOfferRow kotlin = row("Kotlin developer", 12L, 4L, new BigDecimal("70.00"), RECEIVED_AT);
         SearchProcessOfferRow spring = row("Spring developer", 13L, 3L, new BigDecimal("60.00"), RECEIVED_AT);
-        when(searchProcessOfferRepository.findLatestBySearchProcessId(SEARCH_PROCESS_ID, null, DEFAULT_SORT.toSort()))
-                .thenReturn(List.of(java, kotlin, spring));
+        when(searchProcessOfferRepository.findLatestBySearchProcessId(SEARCH_PROCESS_ID, null, DEFAULT_PAGEABLE))
+                .thenReturn(page(java, kotlin, spring));
         when(configurationApi.findReferencesByIds(any()))
                 .thenReturn(Map.of(3L, JAVA_CONFIGURATION, 4L, KOTLIN_CONFIGURATION));
 
-        List<OfferSummaryResponse> responses = 
-                offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null, DEFAULT_SORT);
+        List<OfferSummaryResponse> responses =
+                offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null, DEFAULT_SORT, PAGE, SIZE)
+                        .content();
 
         // A single verify with a captor fails if the api is called more than once (for example, once per row).
         ArgumentCaptor<Collection<Long>> captor = ArgumentCaptor.forClass(Collection.class);
@@ -136,11 +145,12 @@ class OfferServiceTest {
     void list_configurationReferenceMissing_leavesConfigurationFieldsNull() {
         givenOwnProcess();
         SearchProcessOfferRow row = row("Java developer", 11L, 3L, new BigDecimal("90.00"), RECEIVED_AT);
-        when(searchProcessOfferRepository.findLatestBySearchProcessId(SEARCH_PROCESS_ID, null, DEFAULT_SORT.toSort()))
-                .thenReturn(List.of(row));
+        when(searchProcessOfferRepository.findLatestBySearchProcessId(SEARCH_PROCESS_ID, null, DEFAULT_PAGEABLE))
+                .thenReturn(page(row));
         when(configurationApi.findReferencesByIds(any())).thenReturn(Map.of());
 
-        assertThat(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null, DEFAULT_SORT))
+        assertThat(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null, DEFAULT_SORT, PAGE, SIZE)
+                .content())
                 .singleElement()
                 .extracting(OfferSummaryResponse::configurationPublicId, OfferSummaryResponse::configurationName)
                 .containsOnlyNulls();
@@ -149,10 +159,11 @@ class OfferServiceTest {
     @Test
     void list_noOffers_returnsEmptyList() {
         givenOwnProcess();
-        when(searchProcessOfferRepository.findLatestBySearchProcessId(SEARCH_PROCESS_ID, null, DEFAULT_SORT.toSort()))
-                .thenReturn(List.of());
+        when(searchProcessOfferRepository.findLatestBySearchProcessId(SEARCH_PROCESS_ID, null, DEFAULT_PAGEABLE))
+                .thenReturn(page());
 
-        assertThat(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null, DEFAULT_SORT)).isEmpty();
+        assertThat(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null, DEFAULT_SORT, PAGE, SIZE)
+                .content()).isEmpty();
     }
 
     @Test
@@ -160,10 +171,11 @@ class OfferServiceTest {
         givenOwnProcess();
         SearchProcessOfferRow java = favourite(row("Java developer", 11L, 3L, new BigDecimal("90.00"), RECEIVED_AT));
         SearchProcessOfferRow kotlin = row("Kotlin developer", 12L, 3L, new BigDecimal("70.00"), RECEIVED_AT);
-        when(searchProcessOfferRepository.findLatestBySearchProcessId(SEARCH_PROCESS_ID, null, DEFAULT_SORT.toSort()))
-                .thenReturn(List.of(java, kotlin));
+        when(searchProcessOfferRepository.findLatestBySearchProcessId(SEARCH_PROCESS_ID, null, DEFAULT_PAGEABLE))
+                .thenReturn(page(java, kotlin));
 
-        assertThat(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null, DEFAULT_SORT))
+        assertThat(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null, DEFAULT_SORT, PAGE, SIZE)
+                .content())
                 .extracting(OfferSummaryResponse::title, OfferSummaryResponse::favourite)
                 .containsExactly(tuple("Java developer", true), tuple("Kotlin developer", false));
     }
@@ -173,10 +185,11 @@ class OfferServiceTest {
     void list_trueFavouriteFilter_passesFilterToRepository() {
         givenOwnProcess();
         SearchProcessOfferRow java = favourite(row("Java developer", 11L, 3L, new BigDecimal("90.00"), RECEIVED_AT));
-        when(searchProcessOfferRepository.findLatestBySearchProcessId(SEARCH_PROCESS_ID, true, DEFAULT_SORT.toSort()))
-                .thenReturn(List.of(java));
+        when(searchProcessOfferRepository.findLatestBySearchProcessId(SEARCH_PROCESS_ID, true, DEFAULT_PAGEABLE))
+                .thenReturn(page(java));
 
-        assertThat(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, true, DEFAULT_SORT))
+        assertThat(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, true, DEFAULT_SORT, PAGE, SIZE)
+                .content())
                 .extracting(OfferSummaryResponse::title, OfferSummaryResponse::favourite)
                 .containsExactly(tuple("Java developer", true));
     }
@@ -185,10 +198,11 @@ class OfferServiceTest {
     void list_falseFavouriteFilter_passesFilterToRepository() {
         givenOwnProcess();
         SearchProcessOfferRow kotlin = row("Kotlin developer", 12L, 3L, new BigDecimal("70.00"), RECEIVED_AT);
-        when(searchProcessOfferRepository.findLatestBySearchProcessId(SEARCH_PROCESS_ID, false, DEFAULT_SORT.toSort()))
-                .thenReturn(List.of(kotlin));
+        when(searchProcessOfferRepository.findLatestBySearchProcessId(SEARCH_PROCESS_ID, false, DEFAULT_PAGEABLE))
+                .thenReturn(page(kotlin));
 
-        assertThat(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, false, DEFAULT_SORT))
+        assertThat(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, false, DEFAULT_SORT, PAGE, SIZE)
+                .content())
                 .extracting(OfferSummaryResponse::title, OfferSummaryResponse::favourite)
                 .containsExactly(tuple("Kotlin developer", false));
     }
@@ -197,9 +211,9 @@ class OfferServiceTest {
     void list_defaultSort_passesReceivedAtDescWithOfferIdTieBreakerToRepository() {
         givenOwnProcess();
         when(searchProcessOfferRepository.findLatestBySearchProcessId(eq(SEARCH_PROCESS_ID), isNull(), any()))
-                .thenReturn(List.of());
+                .thenReturn(page());
 
-        offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null, DEFAULT_SORT);
+        offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null, DEFAULT_SORT, PAGE, SIZE);
 
         assertThat(sortPassedToRepository())
                 .isEqualTo(Sort.by(Sort.Order.desc("spo.createdAt"), Sort.Order.desc("o.id")));
@@ -209,10 +223,10 @@ class OfferServiceTest {
     void list_scoreAscSort_passesScoreAscWithDescTieBreakersToRepository() {
         givenOwnProcess();
         when(searchProcessOfferRepository.findLatestBySearchProcessId(eq(SEARCH_PROCESS_ID), isNull(), any()))
-                .thenReturn(List.of());
+                .thenReturn(page());
 
         offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null,
-                new OfferSort(OfferSort.Field.SCORE, Sort.Direction.ASC));
+                new OfferSort(OfferSort.Field.SCORE, Sort.Direction.ASC), PAGE, SIZE);
 
         assertThat(sortPassedToRepository()).isEqualTo(Sort.by(Sort.Order.asc("spo.score"),
                 Sort.Order.desc("spo.createdAt"), Sort.Order.desc("o.id")));
@@ -223,7 +237,8 @@ class OfferServiceTest {
     void list_processNotFoundForUser_throwsSearchProcessForOfferNotFoundException() {
         givenProcessNotFound();
 
-        assertThatThrownBy(() -> offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null, DEFAULT_SORT))
+        assertThatThrownBy(() -> offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null, DEFAULT_SORT,
+                PAGE, SIZE))
                 .isInstanceOf(SearchProcessForOfferNotFoundException.class);
         verifyNoInteractions(searchProcessOfferRepository);
     }
@@ -356,10 +371,19 @@ class OfferServiceTest {
     }
 
     private Sort sortPassedToRepository() {
-        ArgumentCaptor<Sort> captor = ArgumentCaptor.forClass(Sort.class);
+        return pageablePassedToRepository().getSort();
+    }
+
+    private Pageable pageablePassedToRepository() {
+        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
         verify(searchProcessOfferRepository).findLatestBySearchProcessId(eq(SEARCH_PROCESS_ID), isNull(),
                 captor.capture());
         return captor.getValue();
+    }
+
+    // A page of the default request holding exactly these rows.
+    private Page<SearchProcessOfferRow> page(SearchProcessOfferRow... rows) {
+        return new PageImpl<>(List.of(rows), DEFAULT_PAGEABLE, rows.length);
     }
 
     private void givenOwnProcess() {
