@@ -3,6 +3,7 @@ package com.joblens.offer.domain.service;
 import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.configuration.api.ConfigurationApi;
 import com.joblens.configuration.api.ConfigurationReference;
+import com.joblens.infrastructure.web.PageResponse;
 import com.joblens.offer.domain.entity.Offer;
 import com.joblens.offer.domain.entity.SearchProcessOffer;
 import com.joblens.offer.domain.entity.WorkMode;
@@ -230,6 +231,70 @@ class OfferServiceTest {
 
         assertThat(sortPassedToRepository()).isEqualTo(Sort.by(Sort.Order.asc("spo.score"),
                 Sort.Order.desc("spo.createdAt"), Sort.Order.desc("o.id")));
+    }
+
+    @Test
+    void list_pageAndSize_passesPageRequestWithPageSizeAndSortToRepository() {
+        givenOwnProcess();
+        when(searchProcessOfferRepository.findLatestBySearchProcessId(eq(SEARCH_PROCESS_ID), isNull(), any()))
+                .thenReturn(page());
+
+        offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null,
+                new OfferSort(OfferSort.Field.SCORE, Sort.Direction.ASC), 3, 15);
+
+        Pageable pageable = pageablePassedToRepository();
+        assertThat(pageable.getPageNumber()).isEqualTo(3);
+        assertThat(pageable.getPageSize()).isEqualTo(15);
+        assertThat(pageable.getSort()).isEqualTo(Sort.by(Sort.Order.asc("spo.score"),
+                Sort.Order.desc("spo.createdAt"), Sort.Order.desc("o.id")));
+    }
+
+    @Test
+    void list_pageOfRows_returnsPageMetadataAndMappedContent() {
+        givenOwnProcess();
+        Pageable secondPage = PageRequest.of(1, 2, DEFAULT_SORT.toSort());
+        SearchProcessOfferRow java = row("Java developer", 11L, 3L, new BigDecimal("90.00"), RECEIVED_AT);
+        SearchProcessOfferRow kotlin = row("Kotlin developer", 12L, 3L, new BigDecimal("70.00"), RECEIVED_AT);
+        when(searchProcessOfferRepository.findLatestBySearchProcessId(SEARCH_PROCESS_ID, null, secondPage))
+                .thenReturn(new PageImpl<>(List.of(java, kotlin), secondPage, 5));
+        when(configurationApi.findReferencesByIds(any())).thenReturn(Map.of(3L, JAVA_CONFIGURATION));
+
+        PageResponse<OfferSummaryResponse> response =
+                offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null, DEFAULT_SORT, 1, 2);
+
+        assertThat(response.page()).isEqualTo(1);
+        assertThat(response.size()).isEqualTo(2);
+        assertThat(response.totalElements()).isEqualTo(5);
+        assertThat(response.totalPages()).isEqualTo(3);
+        assertThat(response.content())
+                .extracting(OfferSummaryResponse::title, OfferSummaryResponse::configurationName)
+                .containsExactly(tuple("Java developer", "Java Madrid"), tuple("Kotlin developer", "Java Madrid"));
+    }
+
+    // The page holds 2 of 5 offers; the lookup must use only the configurations of those 2 rows, in one call.
+    @Test
+    @SuppressWarnings("unchecked")
+    void list_pageOfRows_looksUpConfigurationsOfPageRowsOnceAndMapsEachRowToItsConfiguration() {
+        givenOwnProcess();
+        Pageable secondPage = PageRequest.of(1, 2, DEFAULT_SORT.toSort());
+        SearchProcessOfferRow java = row("Java developer", 11L, 3L, new BigDecimal("90.00"), RECEIVED_AT);
+        SearchProcessOfferRow kotlin = row("Kotlin developer", 12L, 4L, new BigDecimal("70.00"), RECEIVED_AT);
+        when(searchProcessOfferRepository.findLatestBySearchProcessId(SEARCH_PROCESS_ID, null, secondPage))
+                .thenReturn(new PageImpl<>(List.of(java, kotlin), secondPage, 5));
+        when(configurationApi.findReferencesByIds(any()))
+                .thenReturn(Map.of(3L, JAVA_CONFIGURATION, 4L, KOTLIN_CONFIGURATION));
+
+        PageResponse<OfferSummaryResponse> response =
+                offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, null, DEFAULT_SORT, 1, 2);
+
+        ArgumentCaptor<Collection<Long>> captor = ArgumentCaptor.forClass(Collection.class);
+        verify(configurationApi).findReferencesByIds(captor.capture());
+        assertThat(captor.getValue()).containsExactlyInAnyOrder(3L, 4L);
+        assertThat(response.content())
+                .extracting(OfferSummaryResponse::title, OfferSummaryResponse::configurationPublicId)
+                .containsExactly(
+                        tuple("Java developer", JAVA_CONFIGURATION.publicId()),
+                        tuple("Kotlin developer", KOTLIN_CONFIGURATION.publicId()));
     }
 
     // Also covers another user's process: the lookup is scoped to the authenticated user's id.

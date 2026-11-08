@@ -12,12 +12,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -513,6 +515,167 @@ class SearchProcessOfferRepositoryTest {
         assertThat(titles(searchProcessId, false, sort(Field.PUBLICATION_DATE, ASC))).containsExactly("D", "B");
     }
 
+    // findLatestBySearchProcessId: pagination
+    // Spring Data runs the count query only when a page is full or empty; for a partial page it derives the
+    // total from the offset. So the total tests use a full or an empty page, most of them with offset > 0.
+
+    @Test
+    void findLatestBySearchProcessId_firstPage_returnsFirstOffersAndTotals() {
+        Long searchProcessId = persistProcessWithFiveOffers();
+
+        Page<SearchProcessOfferRow> page =
+                searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, page(0, 2));
+
+        assertThat(page).extracting(row -> row.offer().getTitle()).containsExactly("First", "Second");
+        assertThat(page.getTotalElements()).isEqualTo(5);
+        assertThat(page.getTotalPages()).isEqualTo(3);
+    }
+
+    @Test
+    void findLatestBySearchProcessId_secondPage_returnsNextOffersAndTotals() {
+        Long searchProcessId = persistProcessWithFiveOffers();
+
+        Page<SearchProcessOfferRow> page =
+                searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, page(1, 2));
+
+        assertThat(page).extracting(row -> row.offer().getTitle()).containsExactly("Third", "Fourth");
+        assertThat(page.getTotalElements()).isEqualTo(5);
+        assertThat(page.getTotalPages()).isEqualTo(3);
+    }
+
+    // A partial page: Spring Data derives the total from the offset, the count query does not run.
+    @Test
+    void findLatestBySearchProcessId_lastPartialPage_returnsRemainingOfferAndTotals() {
+        Long searchProcessId = persistProcessWithFiveOffers();
+
+        Page<SearchProcessOfferRow> page =
+                searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, page(2, 2));
+
+        assertThat(page).extracting(row -> row.offer().getTitle()).containsExactly("Fifth");
+        assertThat(page.getTotalElements()).isEqualTo(5);
+        assertThat(page.getTotalPages()).isEqualTo(3);
+    }
+
+    @Test
+    void findLatestBySearchProcessId_pageBeyondEnd_returnsEmptyContentAndRealTotal() {
+        Long searchProcessId = persistProcessWithFiveOffers();
+
+        Page<SearchProcessOfferRow> page =
+                searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, page(3, 2));
+
+        assertThat(page.getContent()).isEmpty();
+        assertThat(page.getTotalElements()).isEqualTo(5);
+        assertThat(page.getTotalPages()).isEqualTo(3);
+    }
+
+    // Every offer has the same score and received date, so only the offer id tie-breaker orders them.
+    @Test
+    void findLatestBySearchProcessId_offersWithSameSortValues_returnsEveryOfferOnceAcrossPages() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long configurationId = persistConfiguration(searchProcessId);
+        Instant sameReceivedAt = Instant.parse("2026-01-01T00:00:00Z");
+        List<Long> offerIds = new ArrayList<>();
+        for (String title : List.of("A", "B", "C", "D", "E")) {
+            Offer offer = persistOffer(title);
+            persistEvaluation(searchProcessId, offer, configurationId, SCORE, sameReceivedAt);
+            offerIds.add(offer.getId());
+        }
+        entityManager.clear();
+
+        List<Long> pagedIds = new ArrayList<>();
+        for (int pageNumber = 0; pageNumber < 3; pageNumber++) {
+            searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null,
+                            PageRequest.of(pageNumber, 2, sort(Field.SCORE, DESC)))
+                    .forEach(row -> pagedIds.add(row.offer().getId()));
+        }
+
+        assertThat(pagedIds).containsExactlyElementsOf(offerIds.reversed());
+    }
+
+    // Counting every evaluation instead of one per offer would give 6.
+    @Test
+    void findLatestBySearchProcessId_offersEvaluatedBySeveralConfigurations_countsEachOfferOnce() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long olderConfigurationId = persistConfiguration(searchProcessId);
+        Long newerConfigurationId = persistConfiguration(searchProcessId);
+        for (String title : List.of("Java developer", "Kotlin developer", "Spring developer")) {
+            Offer offer = persistOffer(title);
+            persistEvaluation(searchProcessId, offer, olderConfigurationId, SCORE,
+                    Instant.parse("2026-01-01T00:00:00Z"));
+            persistEvaluation(searchProcessId, offer, newerConfigurationId, SCORE,
+                    Instant.parse("2026-01-02T00:00:00Z"));
+        }
+        entityManager.clear();
+
+        Page<SearchProcessOfferRow> page =
+                searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, page(1, 1));
+
+        assertThat(page.getContent()).hasSize(1);
+        assertThat(page.getTotalElements()).isEqualTo(3);
+    }
+
+    // Counting the rows of every process would give 5.
+    @Test
+    void findLatestBySearchProcessId_rowsOfSeveralProcesses_countsOnlyThatProcessOffers() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long otherSearchProcessId = persistSearchProcess(entityManager, owner, "Frontend jobs");
+        Long configurationId = persistConfiguration(searchProcessId);
+        Long otherConfigurationId = persistConfiguration(otherSearchProcessId);
+        Offer java = persistOffer("Java developer");
+        Offer kotlin = persistOffer("Kotlin developer");
+        Offer react = persistOffer("React developer");
+        persistSearchProcessOffer(searchProcessId, java.getId(), configurationId, SCORE);
+        persistSearchProcessOffer(searchProcessId, kotlin.getId(), configurationId, SCORE);
+        persistSearchProcessOffer(otherSearchProcessId, java.getId(), otherConfigurationId, SCORE);
+        persistSearchProcessOffer(otherSearchProcessId, kotlin.getId(), otherConfigurationId, SCORE);
+        persistSearchProcessOffer(otherSearchProcessId, react.getId(), otherConfigurationId, SCORE);
+        entityManager.clear();
+
+        Page<SearchProcessOfferRow> page =
+                searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, page(1, 1));
+
+        assertThat(page.getContent()).hasSize(1);
+        assertThat(page.getTotalElements()).isEqualTo(2);
+    }
+
+    // Page 1 of size 1 is full for every filter, so the count query runs. The wrong totals that the fixture
+    // tells apart are listed above persistProcessWithFiveOffers.
+    @ParameterizedTest
+    @CsvSource(nullValues = "null", value = {"null, 5", "true, 3", "false, 2"})
+    void findLatestBySearchProcessId_anyFavouriteFilterAndPageWithOffset_countsSameOffersAsReturnedWithoutPaging(
+            Boolean favourite, long expectedTotal) {
+        Long searchProcessId = persistProcessWithFiveOffers();
+
+        Page<SearchProcessOfferRow> page =
+                searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, favourite, page(1, 1));
+
+        assertThat(page.getContent()).hasSize(1);
+        assertThat(page.getTotalElements())
+                .isEqualTo(expectedTotal)
+                .isEqualTo(titles(searchProcessId, favourite, DEFAULT_SORT).size());
+    }
+
+    @Test
+    void findLatestBySearchProcessId_scoreDescAndSeveralPages_keepsOrderAcrossPages() {
+        Long searchProcessId = persistProcessWithDistinctOrders();
+
+        assertThat(titles(searchProcessId, PageRequest.of(0, 2, sort(Field.SCORE, DESC)))).containsExactly("A", "D");
+        assertThat(titles(searchProcessId, PageRequest.of(1, 2, sort(Field.SCORE, DESC)))).containsExactly("B", "C");
+    }
+
+    @Test
+    void findLatestBySearchProcessId_publicationDateAscAndSeveralPages_keepsOrderAcrossPages() {
+        Long searchProcessId = persistProcessWithDistinctOrders();
+
+        assertThat(titles(searchProcessId, PageRequest.of(0, 2, sort(Field.PUBLICATION_DATE, ASC))))
+                .containsExactly("D", "A");
+        assertThat(titles(searchProcessId, PageRequest.of(1, 2, sort(Field.PUBLICATION_DATE, ASC))))
+                .containsExactly("B", "C");
+    }
+
     // findAllBySearchProcessIdAndOfferPublicIdOrderByCreatedAtDesc
 
     @Test
@@ -777,6 +940,54 @@ class SearchProcessOfferRepositoryTest {
     // A single page larger than any fixture, for the tests that check content and order, not paging.
     private static Pageable allRows(Sort sort) {
         return PageRequest.of(0, 100, sort);
+    }
+
+    private static Pageable page(int page, int size) {
+        return PageRequest.of(page, size, DEFAULT_SORT);
+    }
+
+    private List<String> titles(Long searchProcessId, Pageable pageable) {
+        return searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, pageable).stream()
+                .map(row -> row.offer().getTitle())
+                .toList();
+    }
+
+    // Five offers, newest received first: First, Second, Third, Fourth, Fifth. First, Third and Fifth are
+    // favourite. First and Fourth also have an older evaluation by another configuration, and another process
+    // has evaluations of First and Second plus an offer of its own. So a count of every evaluation would give
+    // 7 / 4 / 3 (favourite null / true / false) instead of 5 / 3 / 2, and a count of every process 8 instead of 5.
+    private Long persistProcessWithFiveOffers() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long otherSearchProcessId = persistSearchProcess(entityManager, owner, "Frontend jobs");
+        Long configurationId = persistConfiguration(searchProcessId);
+        Long olderConfigurationId = persistConfiguration(searchProcessId);
+        Long otherConfigurationId = persistConfiguration(otherSearchProcessId);
+        Offer first = persistOffer("First");
+        Offer second = persistOffer("Second");
+        Offer third = persistOffer("Third");
+        Offer fourth = persistOffer("Fourth");
+        Offer fifth = persistOffer("Fifth");
+        Offer otherProcessOnly = persistOffer("Other process only");
+        persistEvaluation(searchProcessId, first, configurationId, SCORE, Instant.parse("2026-01-05T00:00:00Z"));
+        persistEvaluation(searchProcessId, second, configurationId, SCORE, Instant.parse("2026-01-04T00:00:00Z"));
+        persistEvaluation(searchProcessId, third, configurationId, SCORE, Instant.parse("2026-01-03T00:00:00Z"));
+        persistEvaluation(searchProcessId, fourth, configurationId, SCORE, Instant.parse("2026-01-02T00:00:00Z"));
+        persistEvaluation(searchProcessId, fifth, configurationId, SCORE, Instant.parse("2026-01-01T00:00:00Z"));
+        persistEvaluation(searchProcessId, first, olderConfigurationId, SCORE, Instant.parse("2025-12-01T00:00:00Z"));
+        persistEvaluation(searchProcessId, fourth, olderConfigurationId, SCORE,
+                Instant.parse("2025-12-01T00:00:00Z"));
+        persistEvaluation(otherSearchProcessId, first, otherConfigurationId, SCORE,
+                Instant.parse("2026-01-06T00:00:00Z"));
+        persistEvaluation(otherSearchProcessId, second, otherConfigurationId, SCORE,
+                Instant.parse("2026-01-06T00:00:00Z"));
+        persistEvaluation(otherSearchProcessId, otherProcessOnly, otherConfigurationId, SCORE,
+                Instant.parse("2026-01-06T00:00:00Z"));
+        persistFavourite(searchProcessId, first.getId());
+        persistFavourite(searchProcessId, third.getId());
+        persistFavourite(searchProcessId, fifth.getId());
+        entityManager.clear();
+        return searchProcessId;
     }
 
     private List<String> titles(Long searchProcessId, Boolean favourite, Sort sort) {

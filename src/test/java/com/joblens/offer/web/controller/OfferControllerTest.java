@@ -220,6 +220,69 @@ class OfferControllerTest {
                 new OfferSort(OfferSort.Field.PUBLICATION_DATE, Sort.Direction.ASC), 0, 20);
     }
 
+    // The stub matches only page 0 and size 20; any other values get no body and fail the JSON check.
+    @Test
+    void list_noPageOrSize_passesDefaultsToServiceAndReturnsPageBody() throws Exception {
+        when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null, DEFAULT_SORT, 0, 20))
+                .thenReturn(new PageResponse<>(List.of(summary(false)), 0, 20, 41, 3));
+
+        mockMvc.perform(authenticated(get(OFFERS_PATH)))
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        {"content": [{"publicId": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f"}],
+                         "page": 0, "size": 20, "totalElements": 41, "totalPages": 3}
+                        """));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            0 | 1
+            2 | 50
+            7 | 100
+            """)
+    void list_validPageAndSize_passesThemToService(int page, int size) throws Exception {
+        mockMvc.perform(authenticated(get(OFFERS_PATH).param("page", String.valueOf(page))
+                        .param("size", String.valueOf(size))))
+                .andExpect(status().isOk());
+
+        verify(offerService).list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null, DEFAULT_SORT, page, size);
+    }
+
+    @Test
+    void list_pageSizeFavouriteAndSort_passesAllToService() throws Exception {
+        mockMvc.perform(authenticated(get(OFFERS_PATH).param("page", "1").param("size", "10")
+                        .param("favourite", "true").param("sort", "score,asc")))
+                .andExpect(status().isOk());
+
+        verify(offerService).list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, true,
+                new OfferSort(OfferSort.Field.SCORE, Sort.Direction.ASC), 1, 10);
+    }
+
+    @Test
+    void list_emptyPageAndSize_passesDefaultsToService() throws Exception {
+        mockMvc.perform(authenticated(get(OFFERS_PATH).param("page", "").param("size", "")))
+                .andExpect(status().isOk());
+
+        verify(offerService).list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null, DEFAULT_SORT, 0, 20);
+    }
+
+    // expectError checks the code, message, path and timestamp of our ApiError, which Spring's default 400
+    // response for these exceptions does not have.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            page | -1
+            size | 0
+            size | 101
+            page | abc
+            size | abc
+            """)
+    void list_invalidPageOrSize_returns400InvalidRequestParameter(String param, String value) throws Exception {
+        expectError(mockMvc.perform(authenticated(get(OFFERS_PATH).param(param, value))), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", OFFERS_PATH);
+
+        verifyNoInteractions(offerService);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"pepe", "Score", "score,up", "score,", "score,asc,x"})
     void list_invalidSort_returns400InvalidRequestParameter(String sort) throws Exception {
