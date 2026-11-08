@@ -13,6 +13,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
@@ -57,6 +58,15 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiError> handleTypeMismatch(MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
+        return errors.build(ErrorCode.INVALID_REQUEST_PARAMETER, request);
+    }
+
+    // Thrown when a constraint on a controller method parameter fails (e.g. @Min on a @RequestParam).
+    // Today only request params carry such constraints; @Valid @RequestBody still throws
+    // MethodArgumentNotValidException unless its method also has constrained params.
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<ApiError> handleMethodValidation(HandlerMethodValidationException ex,
+                                                           HttpServletRequest request) {
         return errors.build(ErrorCode.INVALID_REQUEST_PARAMETER, request);
     }
 
