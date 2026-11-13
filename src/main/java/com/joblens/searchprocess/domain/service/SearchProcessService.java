@@ -3,6 +3,7 @@ package com.joblens.searchprocess.domain.service;
 import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.configuration.api.ConfigurationApi;
 import com.joblens.cv.api.CvApi;
+import com.joblens.offer.api.OfferApi;
 import com.joblens.searchprocess.api.SearchProcessApi;
 import com.joblens.searchprocess.domain.entity.SearchProcess;
 import com.joblens.searchprocess.domain.exception.ConfigurationToAssignNotFoundException;
@@ -25,6 +26,7 @@ public class SearchProcessService implements SearchProcessApi {
     private final SearchProcessRepository searchProcessRepository;
     private final CvApi cvApi;
     private final ConfigurationApi configurationApi;
+    private final OfferApi offerApi;
 
     public SearchProcessResponse create(AuthenticatedUser authenticatedUser, String name, String description) {
         SearchProcess savedSearchProcess = searchProcessRepository.save(
@@ -97,10 +99,10 @@ public class SearchProcessService implements SearchProcessApi {
     @Transactional
     public void delete(AuthenticatedUser authenticatedUser, UUID publicId) {
         SearchProcess searchProcess = findOwnedSearchProcess(authenticatedUser, publicId);
-        // TODO: once the offer and analysis modules exist, delete the process's favourite_offer,
-        //  search_process_offer and analysis rows here, BEFORE its configurations: they reference
-        //  them (analysis through configuration_id). The CV is not touched: it belongs to the user.
-        //  No ON DELETE CASCADE: every module deletes its own data manually.
+        // TODO: once the analysis module exists, delete the process's analysis rows here, BEFORE its
+        //  configurations: they reference them through configuration_id. The CV is not touched: it
+        //  belongs to the user. No ON DELETE CASCADE: every module deletes its own data manually.
+        offerApi.deleteAllForSearchProcesses(List.of(searchProcess.getId()));
         // Breaks the foreign key cycle with configuration before its rows are deleted.
         searchProcess.clearCurrentConfiguration();
         // Explicit flush as a safeguard: the configuration repository's delete already flushes automatically.
@@ -111,15 +113,17 @@ public class SearchProcessService implements SearchProcessApi {
 
     @Override
     @Transactional
-    public void deleteAllForUser(Long userId) {
-        // TODO: once the offer and analysis modules exist, delete the favourite_offer,
-        //  search_process_offer and analysis rows of the user's processes here, BEFORE their
-        //  configurations, in the same order as in delete. The CV is not touched here: the cv module's
-        //  deleteAllForUser removes it. No ON DELETE CASCADE: every module deletes its own data manually.
+        public void deleteAllForUser(Long userId) {
+        List<Long> searchProcessIds = searchProcessRepository.findIdsByUserId(userId);
+        // TODO: once the analysis module exists, delete the analysis rows of the user's processes
+        //  here, BEFORE their configurations, in the same order as in delete. The CV is not touched
+        //  here: the cv module's deleteAllForUser removes it. No ON DELETE CASCADE: every module
+        //  deletes its own data manually.
+        offerApi.deleteAllForSearchProcesses(searchProcessIds);
         // Breaks the foreign key cycle with configuration before its rows are deleted. A bulk update
         // runs against the database immediately, so no flush is needed.
         searchProcessRepository.clearCurrentConfigurationByUserId(userId);
-        configurationApi.deleteAllForSearchProcesses(searchProcessRepository.findIdsByUserId(userId));
+        configurationApi.deleteAllForSearchProcesses(searchProcessIds);
         searchProcessRepository.deleteAllByUserId(userId);
     }
 
