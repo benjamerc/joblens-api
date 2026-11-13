@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import static com.joblens.support.SqlFixtures.countWhere;
 import static com.joblens.support.SqlFixtures.persistSearchProcess;
 import static com.joblens.support.SqlFixtures.persistUser;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -876,6 +877,70 @@ class SearchProcessOfferRepositoryTest {
         entityManager.clear();
 
         assertThat(searchProcessOfferRepository.findById(persisted.getId()).orElseThrow().isUnread()).isFalse();
+    }
+
+    // deleteAllBySearchProcessIds
+
+    @Test
+    void deleteAllBySearchProcessIds_oneProcess_deletesOnlyThatProcessRows() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long otherSearchProcessId = persistSearchProcess(entityManager, owner, "Frontend jobs");
+        Long configurationId = persistConfiguration(searchProcessId);
+        Long olderConfigurationId = persistConfiguration(searchProcessId);
+        Long otherConfigurationId = persistConfiguration(otherSearchProcessId);
+        Offer offer = persistOffer("Java developer");
+        persistSearchProcessOffer(searchProcessId, offer.getId(), configurationId, SCORE);
+        persistSearchProcessOffer(searchProcessId, offer.getId(), olderConfigurationId, SCORE);
+        persistSearchProcessOffer(otherSearchProcessId, offer.getId(), otherConfigurationId, SCORE);
+
+        searchProcessOfferRepository.deleteAllBySearchProcessIds(List.of(searchProcessId));
+
+        assertThat(countRowsInDatabase(searchProcessId)).isZero();
+        assertThat(countRowsInDatabase(otherSearchProcessId)).isEqualTo(1);
+    }
+
+    @Test
+    void deleteAllBySearchProcessIds_rowsOfSeveralProcesses_deletesOnlyThoseProcessesRows() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long backendProcess = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long frontendProcess = persistSearchProcess(entityManager, owner, "Frontend jobs");
+        Long otherProcess = persistSearchProcess(entityManager, owner, "Data jobs");
+        Long backendConfigurationId = persistConfiguration(backendProcess);
+        Long frontendConfigurationId = persistConfiguration(frontendProcess);
+        Long otherConfigurationId = persistConfiguration(otherProcess);
+        Offer javaOffer = persistOffer("Java developer");
+        Offer reactOffer = persistOffer("React developer");
+        persistSearchProcessOffer(backendProcess, javaOffer.getId(), backendConfigurationId, SCORE);
+        persistSearchProcessOffer(backendProcess, reactOffer.getId(), backendConfigurationId, SCORE);
+        persistSearchProcessOffer(frontendProcess, reactOffer.getId(), frontendConfigurationId, SCORE);
+        persistSearchProcessOffer(otherProcess, javaOffer.getId(), otherConfigurationId, SCORE);
+
+        searchProcessOfferRepository.deleteAllBySearchProcessIds(List.of(backendProcess, frontendProcess));
+
+        assertThat(countRowsInDatabase(backendProcess)).isZero();
+        assertThat(countRowsInDatabase(frontendProcess)).isZero();
+        assertThat(countRowsInDatabase(otherProcess)).isEqualTo(1);
+    }
+
+    @Test
+    void deleteAllBySearchProcessIds_evaluatedOffers_keepsOffers() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long configurationId = persistConfiguration(searchProcessId);
+        Offer javaOffer = persistOffer("Java developer");
+        Offer reactOffer = persistOffer("React developer");
+        persistSearchProcessOffer(searchProcessId, javaOffer.getId(), configurationId, SCORE);
+        persistSearchProcessOffer(searchProcessId, reactOffer.getId(), configurationId, SCORE);
+
+        searchProcessOfferRepository.deleteAllBySearchProcessIds(List.of(searchProcessId));
+
+        assertThat(countWhere(entityManager, "offer", "id", javaOffer.getId())).isEqualTo(1);
+        assertThat(countWhere(entityManager, "offer", "id", reactOffer.getId())).isEqualTo(1);
+    }
+
+    private long countRowsInDatabase(Long searchProcessId) {
+        return countWhere(entityManager, "search_process_offer", "search_process_id", searchProcessId);
     }
 
     // Inserted with SQL so this module's tests don't depend on the configuration module's Configuration entity.
