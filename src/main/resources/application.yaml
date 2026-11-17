@@ -39,3 +39,11 @@ app:
     max-per-user: 10
     storage:
       base-path: ./data/cvs
+  offer:
+    getonboard:
+      base-url: https://www.getonbrd.com/api/v0/
+      connect-timeout: 5s
+      read-timeout: 15s
+      max-pages: 5
+      per-page: 20
+      page-delay: 1s
