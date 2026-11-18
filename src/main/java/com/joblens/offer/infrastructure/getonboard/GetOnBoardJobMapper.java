@@ -1,0 +1,76 @@
+package com.joblens.offer.infrastructure.getonboard;
+
+import com.joblens.offer.domain.entity.Offer;
+import com.joblens.offer.domain.entity.WorkMode;
+import com.joblens.offer.infrastructure.getonboard.dto.GetOnBoardJob;
+import org.springframework.stereotype.Component;
+
+import java.time.Instant;
+import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+@Component
+public class GetOnBoardJobMapper {
+
+    static final String JOB_PLATFORM = "Get on Board";
+    static final String UNKNOWN_ADVERTISER = "Unknown";
+
+    public Offer toOffer(GetOnBoardJob job) {
+        GetOnBoardJob.Attributes attributes = job.attributes();
+        // experience and location are left null: they are filled later from the offer text.
+        return new Offer(
+                attributes.title(),
+                toDescription(attributes),
+                job.links().publicUrl(),
+                toTechnologies(attributes.tags()),
+                null,
+                null,
+                toWorkMode(attributes.remoteModality()),
+                JOB_PLATFORM,
+                toAdvertiser(attributes.company()),
+                toPublicationDate(attributes.publishedAt()));
+    }
+
+    private String toDescription(GetOnBoardJob.Attributes attributes) {
+        // projects and benefits are left out.
+        return Stream.of(attributes.description(), attributes.functions(), attributes.desirable())
+                .map(HtmlCleaner::clean)
+                .filter(part -> !part.isEmpty())
+                .collect(Collectors.joining("\n\n"));
+    }
+
+    private String toTechnologies(GetOnBoardJob.ToMany tags) {
+        if (tags == null || tags.data() == null) {
+            return "";
+        }
+        return tags.data().stream()
+                .map(GetOnBoardJobMapper::nameOf)
+                .filter(Objects::nonNull)
+                .map(String::strip)
+                .filter(name -> !name.isEmpty())
+                .collect(Collectors.joining(", "));
+    }
+
+    private WorkMode toWorkMode(String remoteModality) {
+        return switch (remoteModality) {
+            case "fully_remote", "remote_local" -> WorkMode.REMOTE;
+            case "hybrid" -> WorkMode.HYBRID;
+            case "no_remote" -> WorkMode.ONSITE;
+            case null, default -> WorkMode.UNKNOWN;
+        };
+    }
+
+    private String toAdvertiser(GetOnBoardJob.ToOne company) {
+        String name = company == null ? null : nameOf(company.data());
+        return name == null || name.isBlank() ? UNKNOWN_ADVERTISER : name.strip();
+    }
+
+    private Instant toPublicationDate(Long publishedAt) {
+        return publishedAt == null ? null : Instant.ofEpochSecond(publishedAt);
+    }
+
+    private static String nameOf(GetOnBoardJob.NamedResource resource) {
+        return resource == null || resource.attributes() == null ? null : resource.attributes().name();
+    }
+}
