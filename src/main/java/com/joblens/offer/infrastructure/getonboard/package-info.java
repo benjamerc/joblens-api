@@ -1,6 +1,8 @@
 /**
- * Client for the public API of Get on Board ({@code https://www.getonbrd.com/api/v0/}). It only fetches raw
- * offers: cleaning the HTML, mapping to Offer, scoring and persistence happen elsewhere.
+ * Client for the public API of Get on Board ({@code https://www.getonbrd.com/api/v0/}). It fetches raw offers,
+ * cleans their HTML and maps each job to an
+ * {@link com.joblens.offer.domain.entity.Offer Offer}. Filling experience and location, scoring and persistence
+ * happen elsewhere.
  *
  * <h2>Flow</h2>
  * <ol>
@@ -20,6 +22,8 @@
  *   <li>Any failure (HTTP error, timeout, unreadable body, interruption) is thrown as
  *       {@link com.joblens.offer.domain.exception.GetOnBoardClientException GetOnBoardClientException}, an
  *       unchecked exception.</li>
+ *   <li>{@link GetOnBoardJobMapper#toOffer} turns each job into an unsaved
+ *       {@link com.joblens.offer.domain.entity.Offer Offer}, using {@link HtmlCleaner} for the HTML fields.</li>
  * </ol>
  *
  * <h2>Configuration</h2>
@@ -37,6 +41,26 @@
  *   <li>The mapper only ever builds {@code remote=true}. When the user wants remote work and a country was
  *       resolved, two searches are made (by country, and by {@code remote=true}) because the API rejects both
  *       parameters together; the results are merged by {@code fetchOffers}.</li>
+ * </ul>
+ *
+ * <h2>How a job is mapped to an Offer</h2>
+ * <ul>
+ *   <li>{@link HtmlCleaner} turns HTML into plain text: {@code <br>} and the end of {@code <p>}, {@code <li>} and
+ *       headings become line breaks, the end of a {@code <div>} too but only when the current line already has
+ *       text (so nested divs do not create blank lines), list items start with {@code "- "}, entities are decoded,
+ *       repeated blank lines are collapsed and the result is trimmed. Null or blank HTML gives an empty string.</li>
+ *   <li>Fields filled from code: title, description, url ({@code links.public_url}), technologies (tag names
+ *       joined with {@code ", "}, empty if there are no tags), work mode, job platform (always
+ *       {@code "Get on Board"}), advertiser (company name, {@code "Unknown"} if missing) and publication date
+ *       ({@code published_at}, null if missing).</li>
+ *   <li>Work mode comes from {@code remote_modality}: {@code fully_remote} and {@code remote_local} -&gt;
+ *       {@code REMOTE}, {@code hybrid} -&gt; {@code HYBRID}, {@code no_remote} -&gt; {@code ONSITE}, null or any
+ *       other value -&gt; {@code UNKNOWN}.</li>
+ *   <li>description = {@code description}, {@code functions} and {@code desirable}, in that order, each one
+ *       cleaned; empty parts are skipped and the rest are joined with one blank line, with no labels.
+ *       {@code projects} and {@code benefits} are left out.</li>
+ *   <li>experience and location are left null: a later step fills them from the offer text.</li>
+ *   <li>Null relationships and null optional fields never make the mapping fail.</li>
  * </ul>
  *
  * <h2>API contract (verified against the real API)</h2>
