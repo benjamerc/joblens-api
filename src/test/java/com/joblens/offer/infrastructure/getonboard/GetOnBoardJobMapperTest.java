@@ -2,6 +2,7 @@ package com.joblens.offer.infrastructure.getonboard;
 
 import com.joblens.offer.domain.entity.Offer;
 import com.joblens.offer.domain.entity.WorkMode;
+import com.joblens.offer.domain.normalization.NormalizationHints;
 import com.joblens.offer.infrastructure.getonboard.dto.GetOnBoardJob;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -226,6 +227,96 @@ class GetOnBoardJobMapperTest {
         Offer offer = mapper.toOffer(job("hybrid", null, TAGS, COMPANY));
 
         assertThat(offer.getPublicationDate()).isNull();
+    }
+
+    // normalization hints
+
+    @Test
+    void toNormalizationHints_seniorityAndCountries_returnsBoth() {
+        NormalizationHints hints = mapper.toNormalizationHints(jobWithHints(toOne(named("Semi Senior")), List.of("Chile")));
+
+        assertThat(hints).isEqualTo(new NormalizationHints("Semi Senior", List.of("Chile")));
+    }
+
+    @Test
+    void toNormalizationHints_seniorityWithSurroundingSpaces_trimsIt() {
+        NormalizationHints hints = mapper.toNormalizationHints(jobWithHints(toOne(named("  Senior \t")), List.of("Chile")));
+
+        assertThat(hints.seniority()).isEqualTo("Senior");
+    }
+
+    @ParameterizedTest
+    @MethodSource("senioritiesWithoutName")
+    void toNormalizationHints_seniorityWithoutName_returnsNullSeniority(GetOnBoardJob.ToOne seniority) {
+        NormalizationHints hints = mapper.toNormalizationHints(jobWithHints(seniority, List.of("Chile")));
+
+        assertThat(hints.seniority()).isNull();
+    }
+
+    private static Stream<GetOnBoardJob.ToOne> senioritiesWithoutName() {
+        return Stream.of(
+                null,
+                toOne(null),
+                toOne(new GetOnBoardJob.NamedResource(null)),
+                toOne(named(null)),
+                toOne(named("  "))
+        );
+    }
+
+    @Test
+    void toNormalizationHints_onlyRemoteCountry_returnsEmptyCountries() {
+        NormalizationHints hints = mapper.toNormalizationHints(jobWithHints(toOne(named("Senior")), List.of("Remote")));
+
+        assertThat(hints.countries()).isEmpty();
+    }
+
+    @Test
+    void toNormalizationHints_remoteMixedWithRealCountry_keepsOnlyRealCountry() {
+        NormalizationHints hints = mapper.toNormalizationHints(
+                jobWithHints(toOne(named("Senior")), List.of("Remote", "Chile")));
+
+        assertThat(hints.countries()).containsExactly("Chile");
+    }
+
+    @Test
+    void toNormalizationHints_lowercaseRemoteCountry_dropsIt() {
+        NormalizationHints hints = mapper.toNormalizationHints(
+                jobWithHints(toOne(named("Senior")), List.of(" remote ", "Chile")));
+
+        assertThat(hints.countries()).containsExactly("Chile");
+    }
+
+    @Test
+    void toNormalizationHints_nullCountries_returnsEmptyCountries() {
+        NormalizationHints hints = mapper.toNormalizationHints(jobWithHints(toOne(named("Senior")), null));
+
+        assertThat(hints.countries()).isEmpty();
+    }
+
+    @Test
+    void toNormalizationHints_nullAndBlankCountries_dropsThem() {
+        List<String> countries = Arrays.asList("Chile", null, "  ", "", " Argentina ");
+
+        NormalizationHints hints = mapper.toNormalizationHints(jobWithHints(toOne(named("Senior")), countries));
+
+        assertThat(hints.countries()).containsExactly("Chile", "Argentina");
+    }
+
+    @Test
+    void toNormalizationHints_nullAttributes_returnsEmptyHints() {
+        GetOnBoardJob job = new GetOnBoardJob("desarrollador-java-sonda-santiago", null, null);
+
+        NormalizationHints hints = mapper.toNormalizationHints(job);
+
+        assertThat(hints).isEqualTo(new NormalizationHints(null, List.of()));
+    }
+
+    private static GetOnBoardJob jobWithHints(GetOnBoardJob.ToOne seniority, List<String> countries) {
+        GetOnBoardJob.Attributes attributes = new GetOnBoardJob.Attributes(
+                "Desarrollador Java", DESCRIPTION, null, FUNCTIONS, null, DESIRABLE, "hybrid", countries,
+                PUBLISHED_AT, seniority, TAGS, COMPANY);
+        return new GetOnBoardJob("desarrollador-java-sonda-santiago", attributes,
+                new GetOnBoardJob.Links("https://www.getonbrd.com/jobs/desarrollador-java-sonda-santiago"));
     }
 
     private static GetOnBoardJob job(String remoteModality, Long publishedAt, GetOnBoardJob.ToMany tags,
