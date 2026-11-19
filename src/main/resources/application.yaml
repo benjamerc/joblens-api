@@ -47,3 +47,9 @@ app:
       max-pages: 5
       per-page: 20
       page-delay: 1s
+    groq:
+      base-url: https://api.groq.com/openai/v1
+      model: openai/gpt-oss-120b
+      api-key: ${GROQ_API_KEY:}
+      reasoning-effort: low
+      request-timeout: 30s
