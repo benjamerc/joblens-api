@@ -12,6 +12,7 @@ public record OfferEvaluationResponse(
         UUID configurationPublicId,
         String configurationName,
         BigDecimal score,
+        String justification,
         Instant evaluatedAt
 ) {
 }

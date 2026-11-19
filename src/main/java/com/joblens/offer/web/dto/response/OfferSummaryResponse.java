@@ -23,6 +23,7 @@ public record OfferSummaryResponse(
         Instant publicationDate,
         Instant receivedAt,
         BigDecimal score,
+        String justification,
         boolean unread,
         UUID configurationPublicId,
         String configurationName,

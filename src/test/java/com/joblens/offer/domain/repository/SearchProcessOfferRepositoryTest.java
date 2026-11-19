@@ -133,6 +133,7 @@ class SearchProcessOfferRepositoryTest {
         SearchProcessOffer row = rows.getFirst().searchProcessOffer();
         assertThat(row.getId().getConfigurationId()).isEqualTo(newerConfigurationId);
         assertThat(row.getScore()).isEqualByComparingTo("90.00");
+        assertThat(row.getJustification()).isEqualTo("Justification for 90.00");
         assertThat(row.getCreatedAt()).isEqualTo(Instant.parse("2026-01-02T00:00:00Z"));
     }
 
@@ -160,6 +161,7 @@ class SearchProcessOfferRepositoryTest {
         SearchProcessOffer row = rows.getFirst().searchProcessOffer();
         assertThat(row.getId().getConfigurationId()).isEqualTo(higherConfigurationId);
         assertThat(row.getScore()).isEqualByComparingTo("90.00");
+        assertThat(row.getJustification()).isEqualTo("Justification for 90.00");
     }
 
     @Test
@@ -191,6 +193,7 @@ class SearchProcessOfferRepositoryTest {
         assertThat(row.offer().getPublicId()).isEqualTo(offer.getPublicId());
         assertThat(row.offer().getTitle()).isEqualTo("Java developer");
         assertThat(row.searchProcessOffer().getScore()).isEqualByComparingTo("87.50");
+        assertThat(row.searchProcessOffer().getJustification()).isEqualTo("Justification for 87.50");
         assertThat(row.searchProcessOffer().isUnread()).isFalse();
     }
 
@@ -1064,7 +1067,13 @@ class SearchProcessOfferRepositoryTest {
 
     private SearchProcessOffer persistSearchProcessOffer(Long searchProcessId, Long offerId, Long configurationId,
                                                          BigDecimal score) {
-        return entityManager.persistAndFlush(new SearchProcessOffer(searchProcessId, offerId, configurationId, score));
+        return entityManager.persistAndFlush(
+                new SearchProcessOffer(searchProcessId, offerId, configurationId, score, justification(score)));
+    }
+
+    // Derived from the score, so each evaluation has its own justification.
+    private static String justification(BigDecimal score) {
+        return "Justification for " + score;
     }
 
     // Four offers, newest first: Newest and Third are favourite, Second and Oldest are not.

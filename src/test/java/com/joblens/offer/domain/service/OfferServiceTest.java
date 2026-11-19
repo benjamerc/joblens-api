@@ -106,10 +106,11 @@ class OfferServiceTest {
         assertThat(responses).containsExactly(
                 new OfferSummaryResponse(newest.offer().getPublicId(), "Java developer", TECHNOLOGIES, EXPERIENCE,
                         LOCATION, WorkMode.REMOTE, JOB_PLATFORM, ADVERTISER, PUBLICATION_DATE, RECEIVED_AT,
-                        new BigDecimal("90.00"), true, JAVA_CONFIGURATION.publicId(), "Java Madrid", false),
+                        new BigDecimal("90.00"), "Justification for 90.00", true, JAVA_CONFIGURATION.publicId(),
+                        "Java Madrid", false),
                 new OfferSummaryResponse(oldest.offer().getPublicId(), "Kotlin developer", TECHNOLOGIES, EXPERIENCE,
                         LOCATION, WorkMode.REMOTE, JOB_PLATFORM, ADVERTISER, PUBLICATION_DATE,
-                        Instant.parse("2026-01-10T08:00:00Z"), new BigDecimal("60.00"), true,
+                        Instant.parse("2026-01-10T08:00:00Z"), new BigDecimal("60.00"), "Justification for 60.00", true,
                         JAVA_CONFIGURATION.publicId(), "Java Madrid", false));
     }
 
@@ -327,11 +328,12 @@ class OfferServiceTest {
         assertThat(response).isEqualTo(new OfferDetailResponse(offer.getPublicId(), "Java developer", "Description",
                 "https://jobs.example.com/" + OFFER_ID, TECHNOLOGIES, EXPERIENCE, LOCATION, WorkMode.REMOTE,
                 JOB_PLATFORM, ADVERTISER, PUBLICATION_DATE, RECEIVED_AT, new BigDecimal("90.00"),
-                KOTLIN_CONFIGURATION.publicId(), "Kotlin Madrid", false, List.of(
+                "Justification for 90.00", KOTLIN_CONFIGURATION.publicId(), "Kotlin Madrid", false, List.of(
                         new OfferEvaluationResponse(KOTLIN_CONFIGURATION.publicId(), "Kotlin Madrid",
-                                new BigDecimal("90.00"), RECEIVED_AT),
+                                new BigDecimal("90.00"), "Justification for 90.00", RECEIVED_AT),
                         new OfferEvaluationResponse(JAVA_CONFIGURATION.publicId(), "Java Madrid",
-                                new BigDecimal("60.00"), Instant.parse("2026-01-10T08:00:00Z")))));
+                                new BigDecimal("60.00"), "Justification for 60.00",
+                                Instant.parse("2026-01-10T08:00:00Z")))));
     }
 
     @Test
@@ -469,9 +471,14 @@ class OfferServiceTest {
     private SearchProcessOfferRow row(Offer offer, Long offerId, Long configurationId, BigDecimal score,
                                       Instant receivedAt) {
         SearchProcessOffer searchProcessOffer =
-                new SearchProcessOffer(SEARCH_PROCESS_ID, offerId, configurationId, score);
+                new SearchProcessOffer(SEARCH_PROCESS_ID, offerId, configurationId, score, justification(score));
         ReflectionTestUtils.setField(searchProcessOffer, "createdAt", receivedAt);
         return new SearchProcessOfferRow(offer, searchProcessOffer, false);
+    }
+
+    // Derived from the score, so each evaluation has its own justification.
+    private static String justification(BigDecimal score) {
+        return "Justification for " + score;
     }
 
     private SearchProcessOfferRow favourite(SearchProcessOfferRow row) {

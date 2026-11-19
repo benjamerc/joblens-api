@@ -27,6 +27,7 @@ public record OfferDetailResponse(
         Instant publicationDate,
         Instant receivedAt,
         BigDecimal score,
+        String justification,
         UUID configurationPublicId,
         String configurationName,
         boolean favourite,

@@ -76,12 +76,12 @@ class OfferControllerTest {
         when(offerService.list(AUTHENTICATED_USER, SEARCH_PROCESS_ID, null, DEFAULT_SORT, 0, 20)).thenReturn(page(
                 new OfferSummaryResponse(OFFER_ID, "Java developer", "Java, Spring Boot, PostgreSQL", "3-5 years",
                         "Madrid", WorkMode.HYBRID, "LinkedIn", "Acme", Instant.parse("2026-01-05T08:00:00Z"),
-                        Instant.parse("2026-01-15T10:00:00Z"), new BigDecimal("87.50"), true, CONFIGURATION_ID,
-                        "Java Madrid", true),
+                        Instant.parse("2026-01-15T10:00:00Z"), new BigDecimal("87.50"),
+                        "Encaja con Java y Spring Boot", true, CONFIGURATION_ID, "Java Madrid", true),
                 new OfferSummaryResponse(otherId, "Kotlin developer", "Kotlin", "1-3 years", "Barcelona",
                         WorkMode.REMOTE, "InfoJobs", "Globex", Instant.parse("2026-01-02T08:00:00Z"),
-                        Instant.parse("2026-01-10T08:00:00Z"), new BigDecimal("60.00"), false, CONFIGURATION_ID,
-                        "Java Madrid", false)));
+                        Instant.parse("2026-01-10T08:00:00Z"), new BigDecimal("60.00"), "Pide Kotlin, no Java",
+                        false, CONFIGURATION_ID, "Java Madrid", false)));
 
         mockMvc.perform(authenticated(get(OFFERS_PATH)))
                 .andExpect(status().isOk())
@@ -92,14 +92,15 @@ class OfferControllerTest {
                            "technologies": "Java, Spring Boot, PostgreSQL", "experience": "3-5 years",
                            "location": "Madrid", "workMode": "HYBRID", "jobPlatform": "LinkedIn",
                            "advertiser": "Acme", "publicationDate": "2026-01-05T08:00:00Z",
-                           "receivedAt": "2026-01-15T10:00:00Z", "score": 87.50, "unread": true,
+                           "receivedAt": "2026-01-15T10:00:00Z", "score": 87.50,
+                           "justification": "Encaja con Java y Spring Boot", "unread": true,
                            "configurationPublicId": "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a",
                            "configurationName": "Java Madrid", "favourite": true},
                           {"publicId": "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e", "title": "Kotlin developer",
                            "technologies": "Kotlin", "experience": "1-3 years", "location": "Barcelona",
                            "workMode": "REMOTE", "jobPlatform": "InfoJobs", "advertiser": "Globex",
                            "publicationDate": "2026-01-02T08:00:00Z", "receivedAt": "2026-01-10T08:00:00Z",
-                           "score": 60.00, "unread": false,
+                           "score": 60.00, "justification": "Pide Kotlin, no Java", "unread": false,
                            "configurationPublicId": "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a",
                            "configurationName": "Java Madrid", "favourite": false}],
                          "page": 0, "size": 20, "totalElements": 2, "totalPages": 1}
@@ -328,12 +329,13 @@ class OfferControllerTest {
                 new OfferDetailResponse(OFFER_ID, "Java developer", "Build REST APIs",
                         "https://jobs.example.com/offers/123", "Java, Spring Boot, PostgreSQL", "3-5 years",
                         "Madrid", WorkMode.HYBRID, "LinkedIn", "Acme", Instant.parse("2026-01-05T08:00:00Z"),
-                        Instant.parse("2026-01-15T10:00:00Z"), new BigDecimal("87.50"), CONFIGURATION_ID,
-                        "Java Madrid", true, List.of(
+                        Instant.parse("2026-01-15T10:00:00Z"), new BigDecimal("87.50"),
+                        "Encaja con Java y Spring Boot", CONFIGURATION_ID, "Java Madrid", true, List.of(
                                 new OfferEvaluationResponse(CONFIGURATION_ID, "Java Madrid", new BigDecimal("87.50"),
-                                        Instant.parse("2026-01-15T10:00:00Z")),
+                                        "Encaja con Java y Spring Boot", Instant.parse("2026-01-15T10:00:00Z")),
                                 new OfferEvaluationResponse(olderConfigurationId, "Java Remote",
-                                        new BigDecimal("60.00"), Instant.parse("2026-01-10T08:00:00Z")))));
+                                        new BigDecimal("60.00"), "Remoto, pero sin Spring Boot",
+                                        Instant.parse("2026-01-10T08:00:00Z")))));
 
         mockMvc.perform(authenticated(get(OFFER_PATH)))
                 .andExpect(status().isOk())
@@ -345,14 +347,17 @@ class OfferControllerTest {
                          "location": "Madrid", "workMode": "HYBRID", "jobPlatform": "LinkedIn",
                          "advertiser": "Acme", "publicationDate": "2026-01-05T08:00:00Z",
                          "receivedAt": "2026-01-15T10:00:00Z", "score": 87.50,
+                         "justification": "Encaja con Java y Spring Boot",
                          "configurationPublicId": "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a",
                          "configurationName": "Java Madrid", "favourite": true,
                          "evaluations": [
                              {"configurationPublicId": "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a",
                               "configurationName": "Java Madrid", "score": 87.50,
+                              "justification": "Encaja con Java y Spring Boot",
                               "evaluatedAt": "2026-01-15T10:00:00Z"},
                              {"configurationPublicId": "7e8f9a0b-1c2d-4e3f-9a4b-5c6d7e8f9a0b",
                               "configurationName": "Java Remote", "score": 60.00,
+                              "justification": "Remoto, pero sin Spring Boot",
                               "evaluatedAt": "2026-01-10T08:00:00Z"}]}
                         """, JsonCompareMode.STRICT));
     }
@@ -401,7 +406,7 @@ class OfferControllerTest {
     private OfferSummaryResponse summary(boolean favourite) {
         return new OfferSummaryResponse(OFFER_ID, "Java developer", "Java, Spring Boot, PostgreSQL", "3-5 years",
                 "Madrid", WorkMode.HYBRID, "LinkedIn", "Acme", Instant.parse("2026-01-05T08:00:00Z"),
-                Instant.parse("2026-01-15T10:00:00Z"), new BigDecimal("87.50"), true, CONFIGURATION_ID,
-                "Java Madrid", favourite);
+                Instant.parse("2026-01-15T10:00:00Z"), new BigDecimal("87.50"), "Encaja con Java y Spring Boot",
+                true, CONFIGURATION_ID, "Java Madrid", favourite);
     }
 }

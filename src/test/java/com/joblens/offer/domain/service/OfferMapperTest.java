@@ -32,6 +32,7 @@ class OfferMapperTest {
     private static final Instant OFFER_CREATED_AT = Instant.parse("2026-01-12T09:00:00Z");
     private static final Instant RECEIVED_AT = Instant.parse("2026-01-15T10:00:00Z");
     private static final BigDecimal SCORE = new BigDecimal("87.50");
+    private static final String JUSTIFICATION = "Encaja con Java y Spring Boot en Madrid";
     private static final UUID CONFIGURATION_PUBLIC_ID = UUID.fromString("5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a");
     private static final String CONFIGURATION_NAME = "Java Madrid";
 
@@ -47,7 +48,7 @@ class OfferMapperTest {
                 JOB_PLATFORM, ADVERTISER, PUBLICATION_DATE);
         ReflectionTestUtils.setField(offer, "createdAt", OFFER_CREATED_AT);
 
-        searchProcessOffer = new SearchProcessOffer(7L, 11L, 13L, SCORE);
+        searchProcessOffer = new SearchProcessOffer(7L, 11L, 13L, SCORE, JUSTIFICATION);
         ReflectionTestUtils.setField(searchProcessOffer, "createdAt", RECEIVED_AT);
         ReflectionTestUtils.setField(searchProcessOffer, "unread", false);
 
@@ -70,6 +71,7 @@ class OfferMapperTest {
                 PUBLICATION_DATE,
                 RECEIVED_AT,
                 SCORE,
+                JUSTIFICATION,
                 false,
                 CONFIGURATION_PUBLIC_ID,
                 CONFIGURATION_NAME,
@@ -89,7 +91,8 @@ class OfferMapperTest {
     @Test
     void toDetail_offerSearchProcessOfferConfigurationAndEvaluations_mapsAllFields() {
         List<OfferEvaluationResponse> evaluations = List.of(
-                new OfferEvaluationResponse(CONFIGURATION_PUBLIC_ID, CONFIGURATION_NAME, SCORE, RECEIVED_AT));
+                new OfferEvaluationResponse(CONFIGURATION_PUBLIC_ID, CONFIGURATION_NAME, SCORE, JUSTIFICATION,
+                        RECEIVED_AT));
 
         OfferDetailResponse response =
                 offerMapper.toDetail(offer, searchProcessOffer, configuration, true, evaluations);
@@ -108,6 +111,7 @@ class OfferMapperTest {
                 PUBLICATION_DATE,
                 RECEIVED_AT,
                 SCORE,
+                JUSTIFICATION,
                 CONFIGURATION_PUBLIC_ID,
                 CONFIGURATION_NAME,
                 true,

@@ -102,6 +102,7 @@ CREATE TABLE search_process_offer (
     offer_id BIGINT NOT NULL,
     configuration_id BIGINT NOT NULL,
     score DECIMAL(5,2) NOT NULL,
+    justification VARCHAR(500) NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL,
     is_unread BOOLEAN NOT NULL DEFAULT TRUE,
     PRIMARY KEY (search_process_id, offer_id, configuration_id),
