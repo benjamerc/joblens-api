@@ -10,6 +10,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.json.JsonMapper;
 
+import java.net.URI;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -27,8 +29,12 @@ class GroqOfferNormalizerTest {
 
     private static final NormalizationHints HINTS = new NormalizationHints("Semi Senior", List.of("Chile"));
 
+    private static final GroqProperties PROPERTIES = new GroqProperties(URI.create("https://api.groq.com/openai/v1"),
+            "openai/gpt-oss-120b", "openai/gpt-oss-20b", "test-api-key", "low", Duration.ofSeconds(30));
+
     private final GroqClient groqClient = mock(GroqClient.class);
-    private final GroqOfferNormalizer normalizer = new GroqOfferNormalizer(groqClient, JsonMapper.builder().build());
+    private final GroqOfferNormalizer normalizer =
+            new GroqOfferNormalizer(groqClient, PROPERTIES, JsonMapper.builder().build());
 
     @Test
     void normalize_validAnswer_completesOffer() {
@@ -57,18 +63,19 @@ class GroqOfferNormalizerTest {
     // request
 
     @Test
-    void normalize_anyOffer_sendsSystemInstructionAndStrictSchema() {
+    void normalize_anyOffer_sendsModelSystemInstructionAndStrictSchema() {
         answer("{\"experience\": \"Semi Senior\", \"location\": \"Chile\"}");
 
         normalizer.normalize(offer(), HINTS);
 
-        verify(groqClient).complete(eq(GroqOfferNormalizer.SYSTEM_INSTRUCTION), anyString(), eq(Map.of(
-                "type", "object",
-                "properties", Map.of(
-                        "experience", Map.of("type", "string"),
-                        "location", Map.of("type", "string")),
-                "required", List.of("experience", "location"),
-                "additionalProperties", false)));
+        verify(groqClient).complete(eq("openai/gpt-oss-120b"), eq(GroqOfferNormalizer.SYSTEM_INSTRUCTION),
+                anyString(), eq(Map.of(
+                        "type", "object",
+                        "properties", Map.of(
+                                "experience", Map.of("type", "string"),
+                                "location", Map.of("type", "string")),
+                        "required", List.of("experience", "location"),
+                        "additionalProperties", false)));
     }
 
     @Test
@@ -100,6 +107,43 @@ class GroqOfferNormalizerTest {
         normalizer.normalize(offer(), new NormalizationHints(null, null));
 
         assertThat(sentPrompt()).contains("- Seniority: (none)\n- Countries: (none)\n");
+    }
+
+    @Test
+    void normalize_blankOfferFieldsAndHints_sendsNone() {
+        answer("{\"experience\": \"No especificada\", \"location\": \"No especificada\"}");
+        Offer offer = new Offer("Desarrollador Java", "   ", "https://www.getonbrd.com/jobs/java", "", null, null,
+                WorkMode.HYBRID, "Get on Board", "SONDA", Instant.parse("2026-11-06T19:29:36Z"));
+
+        normalizer.normalize(offer, new NormalizationHints("  ", List.of(" ")));
+
+        assertThat(sentPrompt()).isEqualTo("""
+                Hints:
+                - Seniority: (none)
+                - Countries: (none)
+
+                <offer>
+                Title: Desarrollador Java
+                Work mode: HYBRID
+                Technologies: (none)
+                Description:
+                (none)
+                </offer>
+                """);
+    }
+
+    @Test
+    void normalize_descriptionLongerThanCap_sendsItTruncatedAndLeavesDescriptionUnchanged() {
+        answer("{\"experience\": \"Semi Senior\", \"location\": \"Chile\"}");
+        String description = "a".repeat(6000) + "b";
+        Offer offer = new Offer("Desarrollador Java", description, "https://www.getonbrd.com/jobs/java", "Java",
+                null, null, WorkMode.HYBRID, "Get on Board", "SONDA", Instant.parse("2026-11-06T19:29:36Z"));
+
+        normalizer.normalize(offer, HINTS);
+
+        assertThat(sentPrompt()).contains("Description:\n" + "a".repeat(6000) + "[...]\n</offer>")
+                .doesNotContain("b\n</offer>");
+        assertThat(offer.getDescription()).isEqualTo(description);
     }
 
     // invalid answers
@@ -149,7 +193,8 @@ class GroqOfferNormalizerTest {
     @Test
     void normalize_clientFails_propagatesExceptionAndLeavesOfferUnchanged() {
         Offer offer = offer();
-        when(groqClient.complete(anyString(), anyString(), any())).thenThrow(new LlmClientException("Groq returned HTTP 500"));
+        when(groqClient.complete(anyString(), anyString(), anyString(), any()))
+                .thenThrow(new LlmClientException("Groq returned HTTP 500"));
 
         assertThatThrownBy(() -> normalizer.normalize(offer, HINTS))
                 .isInstanceOf(LlmClientException.class)
@@ -168,12 +213,12 @@ class GroqOfferNormalizerTest {
     }
 
     private void answer(String json) {
-        when(groqClient.complete(anyString(), anyString(), any())).thenReturn(json);
+        when(groqClient.complete(anyString(), anyString(), anyString(), any())).thenReturn(json);
     }
 
     private String sentPrompt() {
         ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
-        verify(groqClient).complete(anyString(), prompt.capture(), any());
+        verify(groqClient).complete(anyString(), anyString(), prompt.capture(), any());
         return prompt.getValue();
     }
 

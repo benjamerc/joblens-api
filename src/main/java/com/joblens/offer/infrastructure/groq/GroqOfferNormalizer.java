@@ -63,30 +63,46 @@ public class GroqOfferNormalizer implements OfferNormalizer {
     // Column limits of offer.experience and offer.location.
     static final int MAX_EXPERIENCE_LENGTH = 100;
     static final int MAX_LOCATION_LENGTH = 255;
+    // Keeps one call well under Groq's tokens-per-minute limit. Only the prompt is cut, never the offer.
+    static final int MAX_PROMPT_DESCRIPTION_LENGTH = 6000;
 
     private static final String NONE = "(none)";
+    private static final String TRUNCATION_MARKER = "[...]";
 
     private final GroqClient groqClient;
+    private final GroqProperties properties;
     private final JsonMapper jsonMapper;
 
-    public GroqOfferNormalizer(GroqClient groqClient, JsonMapper jsonMapper) {
+    public GroqOfferNormalizer(GroqClient groqClient, GroqProperties properties, JsonMapper jsonMapper) {
         this.groqClient = groqClient;
+        this.properties = properties;
         this.jsonMapper = jsonMapper;
     }
 
     @Override
     public void normalize(Offer offer, NormalizationHints hints) {
-        String json = groqClient.complete(SYSTEM_INSTRUCTION, userPrompt(offer, hints), RESPONSE_SCHEMA);
+        String json = groqClient.complete(properties.model(), SYSTEM_INSTRUCTION, userPrompt(offer, hints),
+                RESPONSE_SCHEMA);
         NormalizationAnswer answer = parse(json);
         validate(answer);
         offer.completeNormalization(answer.experience(), answer.location());
     }
 
     private String userPrompt(Offer offer, NormalizationHints hints) {
-        String seniority = hints.seniority() == null ? NONE : hints.seniority();
-        String countries = hints.countries().isEmpty() ? NONE : String.join(", ", hints.countries());
-        return USER_PROMPT_TEMPLATE.formatted(seniority, countries, offer.getTitle(), offer.getWorkMode(),
-                offer.getTechnologies(), offer.getDescription());
+        return USER_PROMPT_TEMPLATE.formatted(orNone(hints.seniority()), orNone(String.join(", ", hints.countries())),
+                orNone(offer.getTitle()), orNone(offer.getWorkMode()), orNone(offer.getTechnologies()),
+                orNone(capped(offer.getDescription())));
+    }
+
+    private static String orNone(Object value) {
+        return value == null || value.toString().isBlank() ? NONE : value.toString();
+    }
+
+    private static String capped(String description) {
+        if (description == null || description.length() <= MAX_PROMPT_DESCRIPTION_LENGTH) {
+            return description;
+        }
+        return description.substring(0, MAX_PROMPT_DESCRIPTION_LENGTH) + TRUNCATION_MARKER;
     }
 
     private NormalizationAnswer parse(String json) {

@@ -33,6 +33,8 @@ class GroqClientTest {
     private static final String BASE_URL = "https://api.groq.com/openai/v1";
     private static final String CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions";
     private static final String API_KEY = "test-api-key";
+    // Differs from the model in the properties, so the tests show that the model argument is the one sent.
+    private static final String MODEL = "openai/gpt-oss-20b";
 
     private static final Map<String, Object> SCHEMA = Map.of(
             "type", "object",
@@ -45,7 +47,8 @@ class GroqClientTest {
     private final RestClient.Builder restClientBuilder = RestClient.builder().baseUrl(BASE_URL);
     private final MockRestServiceServer server = MockRestServiceServer.bindTo(restClientBuilder).build();
     private final GroqClient client = new GroqClient(restClientBuilder.build(), new GroqProperties(
-            URI.create(BASE_URL), "openai/gpt-oss-120b", API_KEY, "low", Duration.ofSeconds(30)));
+            URI.create(BASE_URL), "openai/gpt-oss-120b", "openai/gpt-oss-120b", API_KEY, "low",
+            Duration.ofSeconds(30)));
 
     // request
 
@@ -57,7 +60,7 @@ class GroqClientTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andRespond(withSuccess(completion("stop", ANSWER), MediaType.APPLICATION_JSON));
 
-        client.complete("system instruction", "user prompt", SCHEMA);
+        client.complete(MODEL, "system instruction", "user prompt", SCHEMA);
 
         server.verify();
     }
@@ -67,7 +70,7 @@ class GroqClientTest {
         server.expect(requestTo(CHAT_COMPLETIONS_URL))
                 .andExpect(content().json("""
                         {
-                          "model": "openai/gpt-oss-120b",
+                          "model": "openai/gpt-oss-20b",
                           "messages": [
                             {"role": "system", "content": "system instruction"},
                             {"role": "user", "content": "user prompt"}
@@ -90,7 +93,7 @@ class GroqClientTest {
                         """, true))
                 .andRespond(withSuccess(completion("stop", ANSWER), MediaType.APPLICATION_JSON));
 
-        client.complete("system instruction", "user prompt", SCHEMA);
+        client.complete(MODEL, "system instruction", "user prompt", SCHEMA);
 
         server.verify();
     }
@@ -116,7 +119,7 @@ class GroqClientTest {
                 """;
         server.expect(requestTo(CHAT_COMPLETIONS_URL)).andRespond(withSuccess(body, MediaType.APPLICATION_JSON));
 
-        String content = client.complete("system instruction", "user prompt", SCHEMA);
+        String content = client.complete(MODEL, "system instruction", "user prompt", SCHEMA);
 
         assertThat(content).isEqualTo(ANSWER);
     }
@@ -131,7 +134,7 @@ class GroqClientTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .body("{\"error\": {\"message\": \"Rate limit reached\", \"type\": \"tokens\"}}"));
 
-        assertThatThrownBy(() -> client.complete("system instruction", "user prompt", SCHEMA))
+        assertThatThrownBy(() -> client.complete(MODEL, "system instruction", "user prompt", SCHEMA))
                 .isInstanceOf(LlmClientException.class)
                 .hasMessageContaining("429")
                 .hasMessageContaining("retry-after: 2");
@@ -141,7 +144,7 @@ class GroqClientTest {
     void complete_tooManyRequestsWithoutRetryAfter_throwsLlmClientExceptionWithStatus() {
         server.expect(requestTo(CHAT_COMPLETIONS_URL)).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
 
-        assertThatThrownBy(() -> client.complete("system instruction", "user prompt", SCHEMA))
+        assertThatThrownBy(() -> client.complete(MODEL, "system instruction", "user prompt", SCHEMA))
                 .isInstanceOf(LlmClientException.class)
                 .hasMessageContaining("429")
                 .hasMessageNotContaining("retry-after");
@@ -154,7 +157,7 @@ class GroqClientTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .body("{\"error\": {\"message\": \"Invalid API Key\", \"type\": \"invalid_request_error\"}}"));
 
-        assertThatThrownBy(() -> client.complete("system instruction", "user prompt", SCHEMA))
+        assertThatThrownBy(() -> client.complete(MODEL, "system instruction", "user prompt", SCHEMA))
                 .isInstanceOf(LlmClientException.class)
                 .hasMessageContaining("401");
     }
@@ -163,7 +166,7 @@ class GroqClientTest {
     void complete_serverError_throwsLlmClientExceptionWithStatus() {
         server.expect(requestTo(CHAT_COMPLETIONS_URL)).andRespond(withServerError());
 
-        assertThatThrownBy(() -> client.complete("system instruction", "user prompt", SCHEMA))
+        assertThatThrownBy(() -> client.complete(MODEL, "system instruction", "user prompt", SCHEMA))
                 .isInstanceOf(LlmClientException.class)
                 .hasMessageContaining("500");
     }
@@ -174,7 +177,7 @@ class GroqClientTest {
             throw new SocketTimeoutException("Read timed out");
         });
 
-        assertThatThrownBy(() -> client.complete("system instruction", "user prompt", SCHEMA))
+        assertThatThrownBy(() -> client.complete(MODEL, "system instruction", "user prompt", SCHEMA))
                 .isInstanceOf(LlmClientException.class)
                 .hasCauseInstanceOf(ResourceAccessException.class);
     }
@@ -183,7 +186,7 @@ class GroqClientTest {
     void complete_emptyBody_throwsLlmClientException() {
         server.expect(requestTo(CHAT_COMPLETIONS_URL)).andRespond(withSuccess());
 
-        assertThatThrownBy(() -> client.complete("system instruction", "user prompt", SCHEMA))
+        assertThatThrownBy(() -> client.complete(MODEL, "system instruction", "user prompt", SCHEMA))
                 .isInstanceOf(LlmClientException.class)
                 .hasMessage("Groq returned an empty body");
     }
@@ -194,7 +197,7 @@ class GroqClientTest {
         String truncatedBody = fullBody.substring(0, fullBody.indexOf("finish_reason"));
         server.expect(requestTo(CHAT_COMPLETIONS_URL)).andRespond(withSuccess(truncatedBody, MediaType.APPLICATION_JSON));
 
-        assertThatThrownBy(() -> client.complete("system instruction", "user prompt", SCHEMA))
+        assertThatThrownBy(() -> client.complete(MODEL, "system instruction", "user prompt", SCHEMA))
                 .isInstanceOf(LlmClientException.class)
                 .cause()
                 .hasCauseInstanceOf(HttpMessageNotReadableException.class);
@@ -205,7 +208,7 @@ class GroqClientTest {
     void complete_noChoices_throwsLlmClientException(String body) {
         server.expect(requestTo(CHAT_COMPLETIONS_URL)).andRespond(withSuccess(body, MediaType.APPLICATION_JSON));
 
-        assertThatThrownBy(() -> client.complete("system instruction", "user prompt", SCHEMA))
+        assertThatThrownBy(() -> client.complete(MODEL, "system instruction", "user prompt", SCHEMA))
                 .isInstanceOf(LlmClientException.class)
                 .hasMessage("Groq returned no choices");
     }
@@ -215,7 +218,7 @@ class GroqClientTest {
         server.expect(requestTo(CHAT_COMPLETIONS_URL))
                 .andRespond(withSuccess(completion("length", "{\"experience\": \"Semi"), MediaType.APPLICATION_JSON));
 
-        assertThatThrownBy(() -> client.complete("system instruction", "user prompt", SCHEMA))
+        assertThatThrownBy(() -> client.complete(MODEL, "system instruction", "user prompt", SCHEMA))
                 .isInstanceOf(LlmClientException.class)
                 .hasMessageContaining("finish_reason: length");
     }
@@ -230,7 +233,7 @@ class GroqClientTest {
     void complete_emptyContent_throwsLlmClientException(String body) {
         server.expect(requestTo(CHAT_COMPLETIONS_URL)).andRespond(withSuccess(body, MediaType.APPLICATION_JSON));
 
-        assertThatThrownBy(() -> client.complete("system instruction", "user prompt", SCHEMA))
+        assertThatThrownBy(() -> client.complete(MODEL, "system instruction", "user prompt", SCHEMA))
                 .isInstanceOf(LlmClientException.class)
                 .hasMessage("Groq returned empty content");
     }

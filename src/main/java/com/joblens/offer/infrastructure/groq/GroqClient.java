@@ -36,15 +36,16 @@ public class GroqClient {
     /**
      * Sends the system instruction and the user prompt, and asks for an answer that strictly follows the schema.
      *
+     * @param model  Groq model id, for example {@code openai/gpt-oss-120b}
      * @param schema JSON schema of the answer; strict mode needs every property in {@code required} and
      *               {@code additionalProperties: false} on every object
      * @return the JSON text produced by the model ({@code choices[0].message.content})
      * @throws LlmClientException on a non-2xx response, a timeout, an unreadable or empty body, no choices,
      *                            a finish reason other than {@code stop} or empty content
      */
-    public String complete(String systemInstruction, String userPrompt, Map<String, Object> schema) {
+    public String complete(String model, String systemInstruction, String userPrompt, Map<String, Object> schema) {
         GroqChatRequest request = new GroqChatRequest(
-                properties.model(),
+                model,
                 List.of(new GroqChatRequest.Message("system", systemInstruction),
                         new GroqChatRequest.Message("user", userPrompt)),
                 new GroqChatRequest.ResponseFormat("json_schema",

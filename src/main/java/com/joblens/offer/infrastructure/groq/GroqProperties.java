@@ -16,6 +16,7 @@ import java.time.Duration;
 public record GroqProperties(
         @NotNull URI baseUrl,
         @NotBlank String model,
+        @NotBlank String scoringModel,
         String apiKey,
         @NotBlank String reasoningEffort,
         @NotNull Duration requestTimeout

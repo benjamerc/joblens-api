@@ -59,7 +59,8 @@ class GroqConfigTest {
         GroqProperties properties = properties(Duration.ofSeconds(5));
         RestClient restClient = new GroqConfig().groqRestClient(RestClient.builder(), properties);
 
-        new GroqClient(restClient, properties).complete("system", "user", Map.of("type", "object"));
+        new GroqClient(restClient, properties).complete("openai/gpt-oss-120b", "system", "user",
+                Map.of("type", "object"));
 
         assertThat(receivedPath.get()).isEqualTo("/openai/v1/chat/completions");
         assertThat(receivedAccept.get()).isEqualTo("application/json");
@@ -107,6 +108,7 @@ class GroqConfigTest {
 
     private GroqProperties properties(Duration requestTimeout) {
         URI baseUrl = URI.create("http://localhost:" + server.getAddress().getPort() + "/openai/v1");
-        return new GroqProperties(baseUrl, "openai/gpt-oss-120b", "test-api-key", "low", requestTimeout);
+        return new GroqProperties(baseUrl, "openai/gpt-oss-120b", "openai/gpt-oss-20b", "test-api-key", "low",
+                requestTimeout);
     }
 }
