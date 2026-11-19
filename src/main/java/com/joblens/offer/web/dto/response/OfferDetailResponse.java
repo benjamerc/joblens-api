@@ -9,7 +9,7 @@ import java.util.UUID;
 
 /**
  * Detail of the relation between an offer and a search process, not of the offer alone: the offer
- * data plus its current evaluation in that process (score and configuration used) and the history
+ * data plus its current evaluation in that process (score, justification and configuration used) and the history
  * of its evaluations, and whether the offer is favourite in that process. It has no read state:
  * getting the detail marks the current evaluation as read.
  */
