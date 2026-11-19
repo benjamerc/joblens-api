@@ -2,10 +2,12 @@ package com.joblens.offer.infrastructure.getonboard;
 
 import com.joblens.offer.domain.entity.Offer;
 import com.joblens.offer.domain.entity.WorkMode;
+import com.joblens.offer.domain.normalization.NormalizationHints;
 import com.joblens.offer.infrastructure.getonboard.dto.GetOnBoardJob;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -15,6 +17,8 @@ public class GetOnBoardJobMapper {
 
     static final String JOB_PLATFORM = "Get on Board";
     static final String UNKNOWN_ADVERTISER = "Unknown";
+    // Generic value Get on Board puts in countries for remote offers; it is not a country.
+    static final String REMOTE_COUNTRY = "Remote";
 
     public Offer toOffer(GetOnBoardJob job) {
         GetOnBoardJob.Attributes attributes = job.attributes();
@@ -30,6 +34,24 @@ public class GetOnBoardJobMapper {
                 JOB_PLATFORM,
                 toAdvertiser(attributes.company()),
                 toPublicationDate(attributes.publishedAt()));
+    }
+
+    public NormalizationHints toNormalizationHints(GetOnBoardJob job) {
+        GetOnBoardJob.Attributes attributes = job == null ? null : job.attributes();
+        if (attributes == null) {
+            return new NormalizationHints(null, List.of());
+        }
+        GetOnBoardJob.ToOne seniority = attributes.seniority();
+        String seniorityName = seniority == null ? null : nameOf(seniority.data());
+        List<String> countries = attributes.countries() == null ? List.of() : attributes.countries().stream()
+                .filter(Objects::nonNull)
+                .map(String::strip)
+                .filter(country -> !country.isEmpty())
+                .filter(country -> !country.equalsIgnoreCase(REMOTE_COUNTRY))
+                .toList();
+        return new NormalizationHints(
+                seniorityName == null || seniorityName.isBlank() ? null : seniorityName.strip(),
+                countries);
     }
 
     private String toDescription(GetOnBoardJob.Attributes attributes) {

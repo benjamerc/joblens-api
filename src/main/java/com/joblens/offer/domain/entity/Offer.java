@@ -72,4 +72,9 @@ public class Offer {
         this.advertiser = advertiser;
         this.publicationDate = publicationDate;
     }
+
+    public void completeNormalization(String experience, String location) {
+        this.experience = experience;
+        this.location = location;
+    }
 }
