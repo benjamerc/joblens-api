@@ -1,10 +1,16 @@
 package com.joblens.configuration.domain.service;
 
+import com.joblens.configuration.api.ConfigurationCriteria;
 import com.joblens.configuration.api.ConfigurationReference;
+import com.joblens.configuration.api.ConfigurationWorkMode;
+import com.joblens.configuration.domain.entity.Configuration;
+import com.joblens.configuration.domain.entity.WorkMode;
 import com.joblens.configuration.domain.repository.ConfigurationRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -103,5 +109,48 @@ class ConfigurationApiServiceTest {
         assertThat(configurationApiService.findReferencesByIds(List.of())).isEmpty();
 
         verifyNoInteractions(configurationRepository);
+    }
+
+    // findCriteriaById
+
+    @Test
+    void findCriteriaById_configurationWithAllFields_returnsAllFieldsMapped() {
+        Configuration configuration = new Configuration(SEARCH_PROCESS_ID, "Java Madrid", "Backend roles",
+                "Java developer", "PHP, WordPress", "Java, Spring Boot", "3-5 years", "Madrid", WorkMode.HYBRID);
+        when(configurationRepository.findById(11L)).thenReturn(Optional.of(configuration));
+
+        assertThat(configurationApiService.findCriteriaById(11L)).contains(new ConfigurationCriteria(
+                "Java developer", "Backend roles", "Java, Spring Boot", "PHP, WordPress", "3-5 years", "Madrid",
+                ConfigurationWorkMode.HYBRID));
+    }
+
+    @Test
+    void findCriteriaById_configurationWithOnlyJobPosition_returnsNullOptionalFields() {
+        Configuration configuration = new Configuration(SEARCH_PROCESS_ID, "Java", null,
+                "Java developer", null, null, null, null, null);
+        when(configurationRepository.findById(11L)).thenReturn(Optional.of(configuration));
+
+        assertThat(configurationApiService.findCriteriaById(11L)).contains(new ConfigurationCriteria(
+                "Java developer", null, null, null, null, null, null));
+    }
+
+    @ParameterizedTest
+    @EnumSource(WorkMode.class)
+    void findCriteriaById_anyWorkMode_mapsToApiWorkModeWithSameName(WorkMode workMode) {
+        Configuration configuration = new Configuration(SEARCH_PROCESS_ID, "Java", null,
+                "Java developer", null, null, null, null, workMode);
+        when(configurationRepository.findById(11L)).thenReturn(Optional.of(configuration));
+
+        assertThat(configurationApiService.findCriteriaById(11L))
+                .map(ConfigurationCriteria::workMode)
+                .map(Enum::name)
+                .contains(workMode.name());
+    }
+
+    @Test
+    void findCriteriaById_configurationNotFound_returnsEmpty() {
+        when(configurationRepository.findById(11L)).thenReturn(Optional.empty());
+
+        assertThat(configurationApiService.findCriteriaById(11L)).isEmpty();
     }
 }
