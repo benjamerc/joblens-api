@@ -7,6 +7,7 @@ import com.joblens.offer.domain.entity.Offer;
 import com.joblens.offer.domain.entity.SearchProcessOffer;
 import com.joblens.offer.domain.entity.SearchProcessOfferId;
 import com.joblens.offer.domain.entity.WorkMode;
+import com.joblens.offer.domain.exception.GetOnBoardClientException;
 import com.joblens.offer.domain.exception.LlmClientException;
 import com.joblens.offer.domain.normalization.OfferNormalizer;
 import com.joblens.offer.domain.repository.OfferRepository;
@@ -35,6 +36,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -407,10 +409,55 @@ class GetOnBoardIngestionServiceTest {
                 .containsExactly(saved.getAllValues().get(0).getId(), saved.getAllValues().get(1).getId());
     }
 
+    // overlap guard
+
+    // The nested run stands for a second caller (listener or periodic cycle) while the first run is fetching.
+    @Test
+    void run_processAlreadyRunning_returnsZeroSummaryWithoutFetchingAgain() {
+        givenActiveProcessWithCriteria();
+        IngestionSummary[] nestedSummary = new IngestionSummary[1];
+        when(getOnBoardClient.fetchOffers(any())).thenAnswer(invocation -> {
+            nestedSummary[0] = ingestionService.run(SEARCH_PROCESS_ID);
+            return List.of();
+        });
+
+        ingestionService.run(SEARCH_PROCESS_ID);
+
+        assertThat(nestedSummary[0]).isEqualTo(NOTHING_INGESTED);
+        verify(getOnBoardClient).fetchOffers(any());
+        verify(searchProcessApi).findCurrentStateById(SEARCH_PROCESS_ID);
+    }
+
+    @Test
+    void run_afterCompletedRun_runsProcessAgain() {
+        givenActiveProcessWithCriteria();
+        givenFetchedJobs();
+
+        ingestionService.run(SEARCH_PROCESS_ID);
+        ingestionService.run(SEARCH_PROCESS_ID);
+
+        verify(getOnBoardClient, times(2)).fetchOffers(any());
+    }
+
+    @Test
+    void run_afterRunThatThrew_runsProcessAgain() {
+        givenActiveProcessWithCriteria();
+        when(getOnBoardClient.fetchOffers(any()))
+                .thenThrow(new GetOnBoardClientException("Get on Board unavailable"))
+                .thenReturn(List.of());
+
+        assertThatThrownBy(() -> ingestionService.run(SEARCH_PROCESS_ID))
+                .isInstanceOf(GetOnBoardClientException.class);
+        ingestionService.run(SEARCH_PROCESS_ID);
+
+        verify(getOnBoardClient, times(2)).fetchOffers(any());
+    }
+
     private GetOnBoardIngestionService serviceWithMaxOffersPerRun(int maxOffersPerRun) {
         return new GetOnBoardIngestionService(searchProcessApi, configurationApi, getOnBoardClient,
                 new GetOnBoardSearchMapper(), jobMapper, offerNormalizer, offerScorer, offerRepository,
-                searchProcessOfferRepository, new IngestionProperties(maxOffersPerRun, Duration.ZERO));
+                searchProcessOfferRepository, new IngestionProperties(maxOffersPerRun, Duration.ZERO, true,
+                        Duration.ofHours(6), Duration.ofMinutes(1)));
     }
 
     private void givenActiveProcess() {

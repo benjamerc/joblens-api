@@ -23,6 +23,8 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Ingestion of offers from Get on Board for one search process: fetches the offers, normalizes the
@@ -46,16 +48,31 @@ public class GetOnBoardIngestionService {
     private final OfferRepository offerRepository;
     private final SearchProcessOfferRepository searchProcessOfferRepository;
     private final IngestionProperties properties;
+    // The first-configuration listener and the periodic cycle may ask for the same process at the same time.
+    private final Set<Long> runningProcessIds = ConcurrentHashMap.newKeySet();
 
     /**
      * Fetches the offers matching the process's current configuration, normalizes the new ones and scores
      * every offer the process has not evaluated yet, under any configuration. A failure while processing one
      * offer only skips that offer.
      *
-     * @return all zeros when the process does not exist, is paused or has no configuration
+     * @return all zeros when the process does not exist, is paused, has no configuration or is already being
+     *         ingested
      * @throws com.joblens.offer.domain.exception.GetOnBoardClientException if fetching the offers fails
      */
     public IngestionSummary run(Long searchProcessId) {
+        if (!runningProcessIds.add(searchProcessId)) {
+            log.info("Search process {} not ingested: its ingestion is already running", searchProcessId);
+            return NOTHING_INGESTED;
+        }
+        try {
+            return ingest(searchProcessId);
+        } finally {
+            runningProcessIds.remove(searchProcessId);
+        }
+    }
+
+    private IngestionSummary ingest(Long searchProcessId) {
         Optional<SearchProcessCurrentState> state = searchProcessApi.findCurrentStateById(searchProcessId);
         if (state.isEmpty() || !state.get().active() || state.get().currentConfigurationId() == null) {
             log.info("Search process {} not ingested: it does not exist, is paused or has no configuration",

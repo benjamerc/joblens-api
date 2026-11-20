@@ -50,6 +50,9 @@ app:
     ingestion:
       max-offers-per-run: 20
       delay-between-offers: 15s
+      enabled: true
+      interval: 6h
+      initial-delay: 1m
     groq:
       base-url: https://api.groq.com/openai/v1
       model: openai/gpt-oss-120b

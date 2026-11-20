@@ -8,3 +8,7 @@ app:
       # Unique per context, so concurrent runs don't share files. Read it from StorageProperties,
       # not the Environment: every lookup of random.uuid in the Environment gives a new value.
       base-path: ${java.io.tmpdir}/joblens-test-cvs-${random.uuid}
+  offer:
+    ingestion:
+      # No test context may fire an ingestion, which would call Get on Board and Groq.
+      enabled: false
