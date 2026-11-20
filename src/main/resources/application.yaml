@@ -47,6 +47,9 @@ app:
       max-pages: 5
       per-page: 20
       page-delay: 1s
+    ingestion:
+      max-offers-per-run: 20
+      delay-between-offers: 15s
     groq:
       base-url: https://api.groq.com/openai/v1
       model: openai/gpt-oss-120b

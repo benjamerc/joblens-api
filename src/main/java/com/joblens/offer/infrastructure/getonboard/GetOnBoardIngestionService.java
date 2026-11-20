@@ -1,0 +1,156 @@
+package com.joblens.offer.infrastructure.getonboard;
+
+import com.joblens.configuration.api.ConfigurationApi;
+import com.joblens.configuration.api.ConfigurationCriteria;
+import com.joblens.configuration.api.ConfigurationWorkMode;
+import com.joblens.offer.domain.entity.Offer;
+import com.joblens.offer.domain.entity.SearchProcessOffer;
+import com.joblens.offer.domain.entity.SearchProcessOfferId;
+import com.joblens.offer.domain.entity.WorkMode;
+import com.joblens.offer.domain.exception.LlmClientException;
+import com.joblens.offer.domain.normalization.OfferNormalizer;
+import com.joblens.offer.domain.repository.OfferRepository;
+import com.joblens.offer.domain.repository.SearchProcessOfferRepository;
+import com.joblens.offer.domain.scoring.OfferScore;
+import com.joblens.offer.domain.scoring.OfferScorer;
+import com.joblens.offer.domain.scoring.ScoringCriteria;
+import com.joblens.offer.infrastructure.getonboard.dto.GetOnBoardJob;
+import com.joblens.searchprocess.api.SearchProcessApi;
+import com.joblens.searchprocess.api.SearchProcessCurrentState;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Ingestion of offers from Get on Board for one search process: fetches the offers, normalizes the
+ * new ones, scores each one against the process's current configuration and saves the results. Not
+ * transactional on purpose: the LLM calls are slow, so each save commits on its own.
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class GetOnBoardIngestionService {
+
+    private static final IngestionSummary NOTHING_INGESTED = new IngestionSummary(0, 0, 0, 0);
+
+    private final SearchProcessApi searchProcessApi;
+    private final ConfigurationApi configurationApi;
+    private final GetOnBoardClient getOnBoardClient;
+    private final GetOnBoardSearchMapper searchMapper;
+    private final GetOnBoardJobMapper jobMapper;
+    private final OfferNormalizer offerNormalizer;
+    private final OfferScorer offerScorer;
+    private final OfferRepository offerRepository;
+    private final SearchProcessOfferRepository searchProcessOfferRepository;
+    private final IngestionProperties properties;
+
+    /**
+     * Fetches the offers matching the process's current configuration, normalizes the new ones and scores
+     * every offer not yet evaluated for that configuration. A failure while processing one offer only skips
+     * that offer.
+     *
+     * @return all zeros when the process does not exist, is paused or has no configuration
+     * @throws com.joblens.offer.domain.exception.GetOnBoardClientException if fetching the offers fails
+     */
+    public IngestionSummary run(Long searchProcessId) {
+        Optional<SearchProcessCurrentState> state = searchProcessApi.findCurrentStateById(searchProcessId);
+        if (state.isEmpty() || !state.get().active() || state.get().currentConfigurationId() == null) {
+            log.info("Search process {} not ingested: it does not exist, is paused or has no configuration",
+                    searchProcessId);
+            return NOTHING_INGESTED;
+        }
+        Long configurationId = state.get().currentConfigurationId();
+        Optional<ConfigurationCriteria> criteria = configurationApi.findCriteriaById(configurationId);
+        if (criteria.isEmpty()) {
+            log.info("Search process {} not ingested: configuration {} does not exist", searchProcessId,
+                    configurationId);
+            return NOTHING_INGESTED;
+        }
+        ScoringCriteria scoringCriteria = toScoringCriteria(criteria.get());
+        List<GetOnBoardJob> jobs = getOnBoardClient.fetchOffers(searchMapper.toSearches(
+                criteria.get().jobPosition(), criteria.get().location(),
+                criteria.get().workMode() == ConfigurationWorkMode.REMOTE));
+
+        int evaluated = 0;
+        int skipped = 0;
+        int failed = 0;
+        int sentToLlm = 0;
+        for (int i = 0; i < jobs.size() && sentToLlm < properties.maxOffersPerRun(); i++) {
+            GetOnBoardJob job = jobs.get(i);
+            try {
+                Offer offer = jobMapper.toOffer(job);
+                // publication_date is NOT NULL in the database.
+                if (offer.getPublicationDate() == null) {
+                    log.warn("Offer {} skipped: it has no publication date", offer.getUrl());
+                    skipped++;
+                    continue;
+                }
+                Optional<Offer> existing = offerRepository.findByUrl(offer.getUrl());
+                if (existing.isPresent() && searchProcessOfferRepository.existsById(
+                        new SearchProcessOfferId(searchProcessId, existing.get().getId(), configurationId))) {
+                    skipped++;
+                    continue;
+                }
+                sentToLlm++;
+                try {
+                    Offer storedOffer = existing.orElseGet(() -> normalizeAndSave(offer, job));
+                    OfferScore score = offerScorer.score(storedOffer, scoringCriteria);
+                    searchProcessOfferRepository.save(new SearchProcessOffer(searchProcessId, storedOffer.getId(),
+                            configurationId, BigDecimal.valueOf(score.score()), score.justification()));
+                    evaluated++;
+                } catch (LlmClientException e) {
+                    log.warn("Offer {} not evaluated for search process {}: LLM call failed", offer.getUrl(),
+                            searchProcessId, e);
+                    failed++;
+                }
+                boolean moreOffersToProcess = i < jobs.size() - 1 && sentToLlm < properties.maxOffersPerRun();
+                if (moreOffersToProcess && !pauseBetweenOffers()) {
+                    break;
+                }
+            } catch (RuntimeException e) {
+                log.error("Job {} not processed for search process {}: unexpected error", job.id(),
+                        searchProcessId, e);
+                failed++;
+            }
+        }
+        return new IngestionSummary(jobs.size(), evaluated, skipped, failed);
+    }
+
+    private Offer normalizeAndSave(Offer offer, GetOnBoardJob job) {
+        offerNormalizer.normalize(offer, jobMapper.toNormalizationHints(job));
+        return offerRepository.save(offer);
+    }
+
+    /**
+     * @return false when the thread was interrupted, so the run stops with what it has so far
+     */
+    private boolean pauseBetweenOffers() {
+        try {
+            Thread.sleep(properties.delayBetweenOffers());
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.warn("Ingestion interrupted while waiting between offers");
+            return false;
+        }
+    }
+
+    private ScoringCriteria toScoringCriteria(ConfigurationCriteria criteria) {
+        return new ScoringCriteria(
+                criteria.jobPosition(),
+                criteria.description(),
+                criteria.technologies(),
+                criteria.excludedKeywords(),
+                criteria.experience(),
+                criteria.location(),
+                toWorkMode(criteria.workMode()));
+    }
+
+    private WorkMode toWorkMode(ConfigurationWorkMode workMode) {
+        return workMode == null ? null : WorkMode.valueOf(workMode.name());
+    }
+}
