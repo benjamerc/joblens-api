@@ -140,6 +140,23 @@ class SearchProcessRepositoryTest {
         assertThat(searchProcessRepository.findIdsByUserId(withoutProcesses)).isEmpty();
     }
 
+    // findIdsByStatusOrderById
+
+    @Test
+    void findIdsByStatusOrderById_activeAndPausedProcessesOfSeveralUsers_returnsOnlyActiveIdsAscending() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long other = persistUser(entityManager, "other@example.com");
+        SearchProcess backend = persistSearchProcess(owner, "Backend jobs");
+        SearchProcess paused = persistSearchProcess(owner, "Frontend jobs");
+        paused.pause();
+        SearchProcess othersProcess = persistSearchProcess(other, "Data jobs");
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(searchProcessRepository.findIdsByStatusOrderById(SearchProcessStatus.ACTIVE))
+                .containsExactly(backend.getId(), othersProcess.getId());
+    }
+
     // clearCurrentConfigurationByUserId
 
     @Test
