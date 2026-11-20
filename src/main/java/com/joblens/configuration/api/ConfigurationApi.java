@@ -33,4 +33,10 @@ public interface ConfigurationApi {
      * collection is empty.
      */
     Map<Long, ConfigurationReference> findReferencesByIds(Collection<Long> configurationIds);
+
+    /**
+     * Finds the search criteria of the configuration with the given internal id. Empty when it does
+     * not exist.
+     */
+    Optional<ConfigurationCriteria> findCriteriaById(Long configurationId);
 }
