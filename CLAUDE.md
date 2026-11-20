@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-JobLens is a Spring Boot 4.1 REST backend (Java 21, Maven) that stores its data in PostgreSQL. Users create job-search processes with search configurations. Job offers are collected and scored against each configuration. On request, a user can also get an AI analysis of an offer based on the process's active configuration and, if the process has a CV associated, the CV as well. The project is in an early stage: the full database schema exists, and the `authentication`, `cv`, `searchprocess` and `configuration` modules are implemented and tested. `offer` is in progress. It has a Get on Board client plus two domain ports, `OfferNormalizer` (completes experience and location) and `OfferScorer` (scores an offer against a configuration), both implemented with Groq. Still pending: wiring them together, so new offers are normalized and scored per configuration into `search_process_offer`. `evaluation` and `analysis` are still pending.
+JobLens is a Spring Boot 4.1 REST backend (Java 21, Maven) that stores its data in PostgreSQL. Users create job-search processes with search configurations. Job offers are collected and scored against each configuration. On request, a user can also get an AI analysis of an offer based on the process's active configuration and, if the process has a CV associated, the CV as well. The project is in an early stage: the full database schema exists, and the `authentication`, `cv`, `searchprocess` and `configuration` modules are implemented and tested. `offer` is in progress. It has a Get on Board client plus two domain ports, `OfferNormalizer` (completes experience and location) and `OfferScorer` (scores an offer against a configuration), both implemented with Groq. `GetOnBoardIngestionService` ties them together for one search process: it fetches offers, normalizes the new ones, scores those the process has not evaluated yet and saves each evaluation in `search_process_offer`. It runs in the background when a process gets its first configuration, and every few hours for all active processes. Re-scoring an offer under a new configuration is not implemented yet; it will only happen when the user asks, never automatically. `evaluation` and `analysis` are still pending.
 
 ## Commands
 
@@ -32,6 +32,7 @@ Integration tests start Postgres through Testcontainers, so they need Docker run
   - `app.security.jwt.issuer` (`joblens`) and `app.security.jwt.access-token-ttl` (`15m`): set in `application.yaml`, bound to `JwtProperties`.
   - `app.auth.refresh-token-ttl` (`7d`): set in `application.yaml`, bound to `RefreshTokenProperties`.
 - Groq properties (`app.offer.groq.*`, bound to `GroqProperties`): `model` is used for normalization (`openai/gpt-oss-120b`) and `scoring-model` for scoring (`openai/gpt-oss-20b`); `base-url`, `reasoning-effort` and `request-timeout` are set in `application.yaml`. `api-key` comes from `GROQ_API_KEY` and is not validated, so the application starts without it and Groq rejects the calls.
+- Ingestion properties (`app.offer.ingestion.*`, bound to `IngestionProperties`), defaults in `application.yaml`: `max-offers-per-run` caps the offers sent to the LLM in one run, `delay-between-offers` is the wait after each of them (sized for Groq's rate limit), `enabled` turns on the listener and the scheduler (neither bean exists when it is false), `interval` is the wait between periodic cycles and `initial-delay` the wait before the first one. `enabled` is false in the test profile (`application-test.yaml`); set it to false locally to develop without calling Get on Board and Groq.
 - Annotation processors in `pom.xml` (main and test compile), in this order: Lombok, `lombok-mapstruct-binding`, MapStruct (`mapstruct.version`, 1.6.3). `-Amapstruct.defaultComponentModel=spring` makes generated mappers Spring beans. `offer` maps with a MapStruct mapper (`OfferMapper`); the older modules map with a private `toResponse` in their service.
 
 ## Data model (`V1__create_initial_schema.sql`)
@@ -62,6 +63,7 @@ Relationships:
 - Modular monolith under `com.joblens`: `authentication`, `cv`, `searchprocess`, `configuration`, `offer`, `evaluation`, `analysis`, `infrastructure`.
 - Each domain module has `api` / `domain` / `infrastructure` / `web` packages.
 - A module never imports another module's entities or repositories, only its `api`.
+- `searchprocess` publishes `SearchProcessActivated` (in its `api`) when a process gets its first configuration; `offer` listens to it to start ingestion.
 - Global infrastructure lives in `infrastructure/{exception, security, config}`.
 - No `ON DELETE CASCADE`. Every module that owns data linked to a user exposes a `deleteAllForUser` through its `api`, and `UserService.deleteAccount` calls each one, in the same transaction, before deleting the user.
 
