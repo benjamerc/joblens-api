@@ -1,0 +1,461 @@
+package com.joblens.offer.infrastructure.getonboard;
+
+import com.joblens.configuration.api.ConfigurationApi;
+import com.joblens.configuration.api.ConfigurationCriteria;
+import com.joblens.configuration.api.ConfigurationWorkMode;
+import com.joblens.offer.domain.entity.Offer;
+import com.joblens.offer.domain.entity.SearchProcessOffer;
+import com.joblens.offer.domain.entity.SearchProcessOfferId;
+import com.joblens.offer.domain.entity.WorkMode;
+import com.joblens.offer.domain.exception.LlmClientException;
+import com.joblens.offer.domain.normalization.OfferNormalizer;
+import com.joblens.offer.domain.repository.OfferRepository;
+import com.joblens.offer.domain.repository.SearchProcessOfferRepository;
+import com.joblens.offer.domain.scoring.OfferScore;
+import com.joblens.offer.domain.scoring.OfferScorer;
+import com.joblens.offer.domain.scoring.ScoringCriteria;
+import com.joblens.offer.infrastructure.getonboard.dto.GetOnBoardJob;
+import com.joblens.searchprocess.api.SearchProcessApi;
+import com.joblens.searchprocess.api.SearchProcessCurrentState;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.AdditionalAnswers.returnsFirstArg;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class GetOnBoardIngestionServiceTest {
+
+    private static final long SEARCH_PROCESS_ID = 3L;
+    private static final long CONFIGURATION_ID = 11L;
+    private static final long PUBLISHED_AT = 1793993376L;
+    private static final String JOB_POSITION = "Java developer";
+    private static final IngestionSummary NOTHING_INGESTED = new IngestionSummary(0, 0, 0, 0);
+    private static final OfferScore SCORE = new OfferScore(85, "Encaja bien con Java y Spring Boot.");
+    // What criteriaWithWorkMode(null), used by givenActiveProcessWithCriteria, maps to.
+    private static final ScoringCriteria DEFAULT_SCORING_CRITERIA =
+            new ScoringCriteria(JOB_POSITION, null, null, null, null, null, null);
+
+    @Mock
+    private SearchProcessApi searchProcessApi;
+
+    @Mock
+    private ConfigurationApi configurationApi;
+
+    @Mock
+    private GetOnBoardClient getOnBoardClient;
+
+    @Mock
+    private OfferNormalizer offerNormalizer;
+
+    @Mock
+    private OfferScorer offerScorer;
+
+    @Mock
+    private OfferRepository offerRepository;
+
+    @Mock
+    private SearchProcessOfferRepository searchProcessOfferRepository;
+
+    private final GetOnBoardJobMapper jobMapper = new GetOnBoardJobMapper();
+
+    private final AtomicLong nextOfferId = new AtomicLong(100);
+
+    private GetOnBoardIngestionService ingestionService;
+
+    @BeforeEach
+    void setUp() {
+        ingestionService = serviceWithMaxOffersPerRun(20);
+    }
+
+    // process state
+
+    @Test
+    void run_processNotFound_returnsZeroSummaryAndCallsNothingElse() {
+        when(searchProcessApi.findCurrentStateById(SEARCH_PROCESS_ID)).thenReturn(Optional.empty());
+
+        assertThat(ingestionService.run(SEARCH_PROCESS_ID)).isEqualTo(NOTHING_INGESTED);
+
+        verifyNothingCalledAfterProcessLookup();
+    }
+
+    @Test
+    void run_pausedProcess_returnsZeroSummaryAndCallsNothingElse() {
+        when(searchProcessApi.findCurrentStateById(SEARCH_PROCESS_ID))
+                .thenReturn(Optional.of(new SearchProcessCurrentState(false, CONFIGURATION_ID)));
+
+        assertThat(ingestionService.run(SEARCH_PROCESS_ID)).isEqualTo(NOTHING_INGESTED);
+
+        verifyNothingCalledAfterProcessLookup();
+    }
+
+    @Test
+    void run_processWithoutConfiguration_returnsZeroSummaryAndCallsNothingElse() {
+        when(searchProcessApi.findCurrentStateById(SEARCH_PROCESS_ID))
+                .thenReturn(Optional.of(new SearchProcessCurrentState(true, null)));
+
+        assertThat(ingestionService.run(SEARCH_PROCESS_ID)).isEqualTo(NOTHING_INGESTED);
+
+        verifyNothingCalledAfterProcessLookup();
+    }
+
+    @Test
+    void run_configurationNotFound_returnsZeroSummaryWithoutFetching() {
+        givenActiveProcess();
+        when(configurationApi.findCriteriaById(CONFIGURATION_ID)).thenReturn(Optional.empty());
+
+        assertThat(ingestionService.run(SEARCH_PROCESS_ID)).isEqualTo(NOTHING_INGESTED);
+
+        verifyNoInteractions(getOnBoardClient, offerNormalizer, offerScorer, offerRepository,
+                searchProcessOfferRepository);
+    }
+
+    // criteria
+
+    @Test
+    void run_remoteWorkMode_fetchesRemoteSearches() {
+        givenActiveProcess();
+        givenCriteria(criteriaWithWorkMode(ConfigurationWorkMode.REMOTE));
+        givenFetchedJobs();
+
+        ingestionService.run(SEARCH_PROCESS_ID);
+
+        verify(getOnBoardClient).fetchOffers(List.of(new GetOnBoardSearch(JOB_POSITION, true, null)));
+    }
+
+    @Test
+    void run_nonRemoteWorkMode_fetchesWithoutRemoteFilter() {
+        givenActiveProcess();
+        givenCriteria(criteriaWithWorkMode(ConfigurationWorkMode.HYBRID));
+        givenFetchedJobs();
+
+        ingestionService.run(SEARCH_PROCESS_ID);
+
+        verify(getOnBoardClient).fetchOffers(List.of(new GetOnBoardSearch(JOB_POSITION, null, null)));
+    }
+
+    @Test
+    void run_criteriaWithAllFields_scoresWithAllFieldsMapped() {
+        givenActiveProcess();
+        givenCriteria(new ConfigurationCriteria(JOB_POSITION, "Backend roles", "Java, Spring Boot",
+                "PHP", "3-5 years", "Madrid", ConfigurationWorkMode.ONSITE));
+        givenFetchedJobs(job("https://jobs.example.com/java"));
+        givenNewOffersGetIds();
+        when(offerScorer.score(any(), any())).thenReturn(SCORE);
+
+        ingestionService.run(SEARCH_PROCESS_ID);
+
+        assertThat(captureScoringCriteria()).isEqualTo(new ScoringCriteria(JOB_POSITION, "Backend roles",
+                "Java, Spring Boot", "PHP", "3-5 years", "Madrid", WorkMode.ONSITE));
+    }
+
+    @ParameterizedTest
+    @EnumSource(ConfigurationWorkMode.class)
+    void run_anyWorkMode_scoresWithOfferWorkModeOfSameName(ConfigurationWorkMode workMode) {
+        givenActiveProcess();
+        givenCriteria(criteriaWithWorkMode(workMode));
+        givenFetchedJobs(job("https://jobs.example.com/java"));
+        givenNewOffersGetIds();
+        when(offerScorer.score(any(), any())).thenReturn(SCORE);
+
+        ingestionService.run(SEARCH_PROCESS_ID);
+
+        assertThat(captureScoringCriteria().workMode().name()).isEqualTo(workMode.name());
+    }
+
+    @Test
+    void run_nullWorkMode_scoresWithNullWorkMode() {
+        givenActiveProcessWithCriteria();
+        givenFetchedJobs(job("https://jobs.example.com/java"));
+        givenNewOffersGetIds();
+        when(offerScorer.score(any(), any())).thenReturn(SCORE);
+
+        ingestionService.run(SEARCH_PROCESS_ID);
+
+        assertThat(captureScoringCriteria().workMode()).isNull();
+    }
+
+    // offers
+
+    @Test
+    void run_newOffer_normalizesSavesScoresAndSavesEvaluation() {
+        givenActiveProcessWithCriteria();
+        GetOnBoardJob job = job("https://jobs.example.com/java");
+        givenFetchedJobs(job);
+        when(offerRepository.findByUrl("https://jobs.example.com/java")).thenReturn(Optional.empty());
+        givenNewOffersGetIds();
+        when(offerScorer.score(any(), any())).thenReturn(SCORE);
+
+        IngestionSummary summary = ingestionService.run(SEARCH_PROCESS_ID);
+
+        assertThat(summary).isEqualTo(new IngestionSummary(1, 1, 0, 0));
+        ArgumentCaptor<Offer> normalized = ArgumentCaptor.forClass(Offer.class);
+        verify(offerNormalizer).normalize(normalized.capture(), eq(jobMapper.toNormalizationHints(job)));
+        Offer offer = normalized.getValue();
+        assertThat(offer.getUrl()).isEqualTo("https://jobs.example.com/java");
+        verify(offerRepository).save(offer);
+        verify(offerScorer).score(offer, DEFAULT_SCORING_CRITERIA);
+        assertThat(captureSavedEvaluation()).satisfies(evaluation -> {
+            assertThat(evaluation.getId())
+                    .isEqualTo(new SearchProcessOfferId(SEARCH_PROCESS_ID, offer.getId(), CONFIGURATION_ID));
+            assertThat(evaluation.getScore()).isEqualTo(BigDecimal.valueOf(85));
+            assertThat(evaluation.getJustification()).isEqualTo("Encaja bien con Java y Spring Boot.");
+        });
+    }
+
+    @Test
+    void run_existingOfferAlreadyEvaluatedForConfiguration_skipsWithoutCallingLlm() {
+        givenActiveProcessWithCriteria();
+        givenFetchedJobs(job("https://jobs.example.com/java"));
+        Offer existing = existingOffer("https://jobs.example.com/java", 50L);
+        when(offerRepository.findByUrl("https://jobs.example.com/java")).thenReturn(Optional.of(existing));
+        when(searchProcessOfferRepository.existsById(
+                new SearchProcessOfferId(SEARCH_PROCESS_ID, 50L, CONFIGURATION_ID))).thenReturn(true);
+
+        IngestionSummary summary = ingestionService.run(SEARCH_PROCESS_ID);
+
+        assertThat(summary).isEqualTo(new IngestionSummary(1, 0, 1, 0));
+        verifyNoInteractions(offerNormalizer, offerScorer);
+        verify(offerRepository, never()).save(any());
+        verify(searchProcessOfferRepository, never()).save(any());
+    }
+
+    @Test
+    void run_existingOfferNotEvaluatedForConfiguration_scoresWithoutNormalizingAgain() {
+        givenActiveProcessWithCriteria();
+        givenFetchedJobs(job("https://jobs.example.com/java"));
+        Offer existing = existingOffer("https://jobs.example.com/java", 50L);
+        when(offerRepository.findByUrl("https://jobs.example.com/java")).thenReturn(Optional.of(existing));
+        when(searchProcessOfferRepository.existsById(
+                new SearchProcessOfferId(SEARCH_PROCESS_ID, 50L, CONFIGURATION_ID))).thenReturn(false);
+        when(offerScorer.score(existing, DEFAULT_SCORING_CRITERIA)).thenReturn(SCORE);
+
+        IngestionSummary summary = ingestionService.run(SEARCH_PROCESS_ID);
+
+        assertThat(summary).isEqualTo(new IngestionSummary(1, 1, 0, 0));
+        verifyNoInteractions(offerNormalizer);
+        verify(offerRepository, never()).save(any());
+        assertThat(captureSavedEvaluation().getId())
+                .isEqualTo(new SearchProcessOfferId(SEARCH_PROCESS_ID, 50L, CONFIGURATION_ID));
+    }
+
+    @Test
+    void run_offerWithoutPublicationDate_skipsIt() {
+        givenActiveProcessWithCriteria();
+        givenFetchedJobs(job("https://jobs.example.com/java", null));
+
+        IngestionSummary summary = ingestionService.run(SEARCH_PROCESS_ID);
+
+        assertThat(summary).isEqualTo(new IngestionSummary(1, 0, 1, 0));
+        verifyNoInteractions(offerRepository, offerNormalizer, offerScorer, searchProcessOfferRepository);
+    }
+
+    @Test
+    void run_maxOffersPerRunReached_doesNotProcessLaterOffers() {
+        ingestionService = serviceWithMaxOffersPerRun(2);
+        givenActiveProcessWithCriteria();
+        givenFetchedJobs(job("https://jobs.example.com/1"), job("https://jobs.example.com/2"),
+                job("https://jobs.example.com/3"));
+        givenNewOffersGetIds();
+        when(offerScorer.score(any(), any())).thenReturn(SCORE);
+
+        IngestionSummary summary = ingestionService.run(SEARCH_PROCESS_ID);
+
+        assertThat(summary).isEqualTo(new IngestionSummary(3, 2, 0, 0));
+        verify(offerRepository, never()).findByUrl("https://jobs.example.com/3");
+    }
+
+    @Test
+    void run_normalizerFails_doesNotSaveOfferCountsFailureAndProcessesNextOffer() {
+        givenActiveProcessWithCriteria();
+        givenFetchedJobs(job("https://jobs.example.com/1"), job("https://jobs.example.com/2"));
+        givenNewOffersGetIds();
+        doThrow(new LlmClientException("Groq failed")).doNothing().when(offerNormalizer).normalize(any(), any());
+        when(offerScorer.score(any(), any())).thenReturn(SCORE);
+
+        IngestionSummary summary = ingestionService.run(SEARCH_PROCESS_ID);
+
+        assertThat(summary).isEqualTo(new IngestionSummary(2, 1, 0, 1));
+        ArgumentCaptor<Offer> saved = ArgumentCaptor.forClass(Offer.class);
+        verify(offerRepository).save(saved.capture());
+        assertThat(saved.getValue().getUrl()).isEqualTo("https://jobs.example.com/2");
+        assertThat(captureSavedEvaluation().getId())
+                .isEqualTo(new SearchProcessOfferId(SEARCH_PROCESS_ID, saved.getValue().getId(), CONFIGURATION_ID));
+    }
+
+    @Test
+    void run_scorerFails_keepsOfferSavedWithoutEvaluationAndProcessesNextOffer() {
+        givenActiveProcessWithCriteria();
+        givenFetchedJobs(job("https://jobs.example.com/1"), job("https://jobs.example.com/2"));
+        givenNewOffersGetIds();
+        when(offerScorer.score(any(), any())).thenThrow(new LlmClientException("Groq failed")).thenReturn(SCORE);
+
+        IngestionSummary summary = ingestionService.run(SEARCH_PROCESS_ID);
+
+        assertThat(summary).isEqualTo(new IngestionSummary(2, 1, 0, 1));
+        ArgumentCaptor<Offer> saved = ArgumentCaptor.forClass(Offer.class);
+        verify(offerRepository, times(2)).save(saved.capture());
+        assertThat(saved.getAllValues()).extracting(Offer::getUrl)
+                .containsExactly("https://jobs.example.com/1", "https://jobs.example.com/2");
+        Long secondOfferId = saved.getAllValues().get(1).getId();
+        assertThat(captureSavedEvaluation().getId())
+                .isEqualTo(new SearchProcessOfferId(SEARCH_PROCESS_ID, secondOfferId, CONFIGURATION_ID));
+    }
+
+    // unexpected failures
+
+    @Test
+    void run_jobWithoutAttributesOrLinks_countsFailureAndProcessesNextJob() {
+        givenActiveProcessWithCriteria();
+        givenFetchedJobs(new GetOnBoardJob("broken", null, null), job("https://jobs.example.com/2"));
+        givenNewOffersGetIds();
+        when(offerScorer.score(any(), any())).thenReturn(SCORE);
+
+        IngestionSummary summary = ingestionService.run(SEARCH_PROCESS_ID);
+
+        assertThat(summary).isEqualTo(new IngestionSummary(2, 1, 0, 1));
+        ArgumentCaptor<Offer> saved = ArgumentCaptor.forClass(Offer.class);
+        verify(offerRepository).save(saved.capture());
+        assertThat(saved.getValue().getUrl()).isEqualTo("https://jobs.example.com/2");
+        assertThat(captureSavedEvaluation().getId())
+                .isEqualTo(new SearchProcessOfferId(SEARCH_PROCESS_ID, saved.getValue().getId(), CONFIGURATION_ID));
+    }
+
+    @Test
+    void run_offerSaveFails_countsFailureWithoutEvaluationAndProcessesNextOffer() {
+        givenActiveProcessWithCriteria();
+        givenFetchedJobs(job("https://jobs.example.com/1"), job("https://jobs.example.com/2"));
+        when(offerRepository.save(any(Offer.class)))
+                .thenThrow(new DataIntegrityViolationException("value too long for type character varying(255)"))
+                .thenAnswer(invocation -> {
+                    Offer offer = invocation.getArgument(0);
+                    ReflectionTestUtils.setField(offer, "id", 101L);
+                    return offer;
+                });
+        when(offerScorer.score(any(), any())).thenReturn(SCORE);
+
+        IngestionSummary summary = ingestionService.run(SEARCH_PROCESS_ID);
+
+        assertThat(summary).isEqualTo(new IngestionSummary(2, 1, 0, 1));
+        ArgumentCaptor<Offer> scored = ArgumentCaptor.forClass(Offer.class);
+        verify(offerScorer).score(scored.capture(), any());
+        assertThat(scored.getValue().getUrl()).isEqualTo("https://jobs.example.com/2");
+        assertThat(captureSavedEvaluation().getId())
+                .isEqualTo(new SearchProcessOfferId(SEARCH_PROCESS_ID, 101L, CONFIGURATION_ID));
+    }
+
+    @Test
+    void run_evaluationSaveFails_countsFailureAndProcessesNextOffer() {
+        givenActiveProcessWithCriteria();
+        givenFetchedJobs(job("https://jobs.example.com/1"), job("https://jobs.example.com/2"));
+        givenNewOffersGetIds();
+        when(offerScorer.score(any(), any())).thenReturn(SCORE);
+        when(searchProcessOfferRepository.save(any(SearchProcessOffer.class)))
+                .thenThrow(new RuntimeException("database unavailable"))
+                .thenAnswer(returnsFirstArg());
+
+        IngestionSummary summary = ingestionService.run(SEARCH_PROCESS_ID);
+
+        assertThat(summary).isEqualTo(new IngestionSummary(2, 1, 0, 1));
+        ArgumentCaptor<Offer> saved = ArgumentCaptor.forClass(Offer.class);
+        verify(offerRepository, times(2)).save(saved.capture());
+        ArgumentCaptor<SearchProcessOffer> evaluations = ArgumentCaptor.forClass(SearchProcessOffer.class);
+        verify(searchProcessOfferRepository, times(2)).save(evaluations.capture());
+        assertThat(evaluations.getAllValues()).extracting(evaluation -> evaluation.getId().getOfferId())
+                .containsExactly(saved.getAllValues().get(0).getId(), saved.getAllValues().get(1).getId());
+    }
+
+    private GetOnBoardIngestionService serviceWithMaxOffersPerRun(int maxOffersPerRun) {
+        return new GetOnBoardIngestionService(searchProcessApi, configurationApi, getOnBoardClient,
+                new GetOnBoardSearchMapper(), jobMapper, offerNormalizer, offerScorer, offerRepository,
+                searchProcessOfferRepository, new IngestionProperties(maxOffersPerRun, Duration.ZERO));
+    }
+
+    private void givenActiveProcess() {
+        when(searchProcessApi.findCurrentStateById(SEARCH_PROCESS_ID))
+                .thenReturn(Optional.of(new SearchProcessCurrentState(true, CONFIGURATION_ID)));
+    }
+
+    private void givenCriteria(ConfigurationCriteria criteria) {
+        when(configurationApi.findCriteriaById(CONFIGURATION_ID)).thenReturn(Optional.of(criteria));
+    }
+
+    private void givenActiveProcessWithCriteria() {
+        givenActiveProcess();
+        givenCriteria(criteriaWithWorkMode(null));
+    }
+
+    private void givenFetchedJobs(GetOnBoardJob... jobs) {
+        when(getOnBoardClient.fetchOffers(any())).thenReturn(List.of(jobs));
+    }
+
+    // The offer's id is generated by the database, so the mocked save assigns one.
+    private void givenNewOffersGetIds() {
+        when(offerRepository.save(any(Offer.class))).thenAnswer(invocation -> {
+            Offer offer = invocation.getArgument(0);
+            ReflectionTestUtils.setField(offer, "id", nextOfferId.getAndIncrement());
+            return offer;
+        });
+    }
+
+    private void verifyNothingCalledAfterProcessLookup() {
+        verifyNoInteractions(configurationApi, getOnBoardClient, offerNormalizer, offerScorer, offerRepository,
+                searchProcessOfferRepository);
+    }
+
+    private ScoringCriteria captureScoringCriteria() {
+        ArgumentCaptor<ScoringCriteria> captor = ArgumentCaptor.forClass(ScoringCriteria.class);
+        verify(offerScorer).score(any(), captor.capture());
+        return captor.getValue();
+    }
+
+    private SearchProcessOffer captureSavedEvaluation() {
+        ArgumentCaptor<SearchProcessOffer> captor = ArgumentCaptor.forClass(SearchProcessOffer.class);
+        verify(searchProcessOfferRepository).save(captor.capture());
+        return captor.getValue();
+    }
+
+    private Offer existingOffer(String url, long id) {
+        Offer offer = jobMapper.toOffer(job(url));
+        offer.completeNormalization("3-5 years", "Madrid");
+        ReflectionTestUtils.setField(offer, "id", id);
+        return offer;
+    }
+
+    private static ConfigurationCriteria criteriaWithWorkMode(ConfigurationWorkMode workMode) {
+        return new ConfigurationCriteria(JOB_POSITION, null, null, null, null, null, workMode);
+    }
+
+    private static GetOnBoardJob job(String url) {
+        return job(url, PUBLISHED_AT);
+    }
+
+    private static GetOnBoardJob job(String url, Long publishedAt) {
+        return new GetOnBoardJob(url,
+                new GetOnBoardJob.Attributes("Desarrollador Java", "<p>Buscamos un desarrollador Java.</p>",
+                        null, null, null, null, "fully_remote", List.of("Chile"), publishedAt, null, null, null),
+                new GetOnBoardJob.Links(url));
+    }
+}
