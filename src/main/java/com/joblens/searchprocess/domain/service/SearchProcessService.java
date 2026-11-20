@@ -5,7 +5,9 @@ import com.joblens.configuration.api.ConfigurationApi;
 import com.joblens.cv.api.CvApi;
 import com.joblens.offer.api.OfferApi;
 import com.joblens.searchprocess.api.SearchProcessApi;
+import com.joblens.searchprocess.api.SearchProcessCurrentState;
 import com.joblens.searchprocess.domain.entity.SearchProcess;
+import com.joblens.searchprocess.domain.entity.SearchProcessStatus;
 import com.joblens.searchprocess.domain.exception.ConfigurationToAssignNotFoundException;
 import com.joblens.searchprocess.domain.exception.CvToAssignNotFoundException;
 import com.joblens.searchprocess.domain.exception.SearchProcessNotFoundException;
@@ -130,6 +132,14 @@ public class SearchProcessService implements SearchProcessApi {
     @Override
     public Optional<Long> findOwnedSearchProcessIdByUser(UUID publicId, Long userId) {
         return searchProcessRepository.findIdByPublicIdAndUserId(publicId, userId);
+    }
+
+    @Override
+    public Optional<SearchProcessCurrentState> findCurrentStateById(Long searchProcessId) {
+        return searchProcessRepository.findById(searchProcessId)
+                .map(searchProcess -> new SearchProcessCurrentState(
+                        searchProcess.getStatus() == SearchProcessStatus.ACTIVE,
+                        searchProcess.getCurrentConfigurationId()));
     }
 
     private SearchProcess findOwnedSearchProcess(AuthenticatedUser authenticatedUser, UUID publicId) {

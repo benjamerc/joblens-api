@@ -16,4 +16,12 @@ public interface SearchProcessApi {
      * does not exist or belongs to another user.
      */
     Optional<Long> findOwnedSearchProcessIdByUser(UUID publicId, Long userId);
+
+    /**
+     * Finds whether the search process with the given internal id is active and the id of its
+     * current configuration (null when it has none). Empty when the process does not exist.
+     * Internal lookup: unlike findOwnedSearchProcessIdByUser, it does not check which user owns the
+     * process.
+     */
+    Optional<SearchProcessCurrentState> findCurrentStateById(Long searchProcessId);
 }
