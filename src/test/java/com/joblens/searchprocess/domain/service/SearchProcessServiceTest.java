@@ -4,6 +4,7 @@ import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.configuration.api.ConfigurationApi;
 import com.joblens.cv.api.CvApi;
 import com.joblens.offer.api.OfferApi;
+import com.joblens.searchprocess.api.SearchProcessCurrentState;
 import com.joblens.searchprocess.domain.entity.SearchProcess;
 import com.joblens.searchprocess.domain.entity.SearchProcessStatus;
 import com.joblens.searchprocess.domain.exception.ConfigurationToAssignNotFoundException;
@@ -546,6 +547,55 @@ class SearchProcessServiceTest {
         when(searchProcessRepository.findIdByPublicIdAndUserId(publicId, USER_ID)).thenReturn(Optional.empty());
 
         assertThat(searchProcessService.findOwnedSearchProcessIdByUser(publicId, USER_ID)).isEmpty();
+    }
+
+    // findCurrentStateById
+
+    @Test
+    void findCurrentStateById_activeProcessWithConfiguration_returnsActiveAndConfigurationId() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        searchProcess.assignConfiguration(11L);
+        when(searchProcessRepository.findById(SEARCH_PROCESS_ID)).thenReturn(Optional.of(searchProcess));
+
+        assertThat(searchProcessService.findCurrentStateById(SEARCH_PROCESS_ID))
+                .contains(new SearchProcessCurrentState(true, 11L));
+    }
+
+    @Test
+    void findCurrentStateById_activeProcessWithoutConfiguration_returnsActiveAndNullConfigurationId() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        when(searchProcessRepository.findById(SEARCH_PROCESS_ID)).thenReturn(Optional.of(searchProcess));
+
+        assertThat(searchProcessService.findCurrentStateById(SEARCH_PROCESS_ID))
+                .contains(new SearchProcessCurrentState(true, null));
+    }
+
+    @Test
+    void findCurrentStateById_pausedProcessWithConfiguration_returnsNotActiveAndConfigurationId() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        searchProcess.assignConfiguration(11L);
+        searchProcess.pause();
+        when(searchProcessRepository.findById(SEARCH_PROCESS_ID)).thenReturn(Optional.of(searchProcess));
+
+        assertThat(searchProcessService.findCurrentStateById(SEARCH_PROCESS_ID))
+                .contains(new SearchProcessCurrentState(false, 11L));
+    }
+
+    @Test
+    void findCurrentStateById_pausedProcessWithoutConfiguration_returnsNotActiveAndNullConfigurationId() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        searchProcess.pause();
+        when(searchProcessRepository.findById(SEARCH_PROCESS_ID)).thenReturn(Optional.of(searchProcess));
+
+        assertThat(searchProcessService.findCurrentStateById(SEARCH_PROCESS_ID))
+                .contains(new SearchProcessCurrentState(false, null));
+    }
+
+    @Test
+    void findCurrentStateById_processNotFound_returnsEmpty() {
+        when(searchProcessRepository.findById(SEARCH_PROCESS_ID)).thenReturn(Optional.empty());
+
+        assertThat(searchProcessService.findCurrentStateById(SEARCH_PROCESS_ID)).isEmpty();
     }
 
     private SearchProcess givenOwnProcess() {
