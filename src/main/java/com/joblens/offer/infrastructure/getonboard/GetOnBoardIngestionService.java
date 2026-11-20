@@ -5,7 +5,6 @@ import com.joblens.configuration.api.ConfigurationCriteria;
 import com.joblens.configuration.api.ConfigurationWorkMode;
 import com.joblens.offer.domain.entity.Offer;
 import com.joblens.offer.domain.entity.SearchProcessOffer;
-import com.joblens.offer.domain.entity.SearchProcessOfferId;
 import com.joblens.offer.domain.entity.WorkMode;
 import com.joblens.offer.domain.exception.LlmClientException;
 import com.joblens.offer.domain.normalization.OfferNormalizer;
@@ -50,8 +49,8 @@ public class GetOnBoardIngestionService {
 
     /**
      * Fetches the offers matching the process's current configuration, normalizes the new ones and scores
-     * every offer not yet evaluated for that configuration. A failure while processing one offer only skips
-     * that offer.
+     * every offer the process has not evaluated yet, under any configuration. A failure while processing one
+     * offer only skips that offer.
      *
      * @return all zeros when the process does not exist, is paused or has no configuration
      * @throws com.joblens.offer.domain.exception.GetOnBoardClientException if fetching the offers fails
@@ -90,8 +89,8 @@ public class GetOnBoardIngestionService {
                     continue;
                 }
                 Optional<Offer> existing = offerRepository.findByUrl(offer.getUrl());
-                if (existing.isPresent() && searchProcessOfferRepository.existsById(
-                        new SearchProcessOfferId(searchProcessId, existing.get().getId(), configurationId))) {
+                if (existing.isPresent() && searchProcessOfferRepository.findEvaluatedOfferId(
+                        searchProcessId, existing.get().getPublicId()).isPresent()) {
                     skipped++;
                     continue;
                 }
