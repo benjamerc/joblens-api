@@ -1,8 +1,10 @@
 /**
  * Client for the public API of Get on Board ({@code https://www.getonbrd.com/api/v0/}). It fetches raw offers,
  * cleans their HTML and maps each job to an
- * {@link com.joblens.offer.domain.entity.Offer Offer}. Filling experience and location, scoring and persistence
- * happen elsewhere.
+ * {@link com.joblens.offer.domain.entity.Offer Offer}. {@link GetOnBoardIngestionService} orchestrates fetching,
+ * normalizing, scoring and saving; normalizing and scoring go through the domain ports
+ * {@link com.joblens.offer.domain.normalization.OfferNormalizer OfferNormalizer} and
+ * {@link com.joblens.offer.domain.scoring.OfferScorer OfferScorer}.
  *
  * <h2>Flow</h2>
  * <ol>
@@ -25,6 +27,27 @@
  *   <li>{@link GetOnBoardJobMapper#toOffer} turns each job into an unsaved
  *       {@link com.joblens.offer.domain.entity.Offer Offer}, using {@link HtmlCleaner} for the HTML fields.</li>
  * </ol>
+ *
+ * <h2>Ingestion</h2>
+ * <ul>
+ *   <li>{@link GetOnBoardIngestionService#run} works on one search process: if it is active and has a current
+ *       configuration, it builds the searches from that configuration, fetches the jobs and handles each one in
+ *       order. A new offer is normalized and saved; then the offer is scored and its evaluation is saved with the
+ *       current configuration id. It returns an {@link IngestionSummary}.</li>
+ *   <li>An offer the process already evaluated, under any configuration, is skipped: it is never normalized or
+ *       scored again. An existing offer the process never evaluated is reused without normalizing it again.</li>
+ *   <li>Offers without a publication date are skipped. A failure in one offer (an LLM error or any other
+ *       runtime exception) is logged and counted, and the run goes on with the next one. A failure fetching from
+ *       Get on Board is thrown.</li>
+ *   <li>{@link IngestionProperties} caps how many offers one run sends to the LLM and sets the wait after each
+ *       of them. A run is not transactional: each save commits on its own.</li>
+ *   <li>A run for a process whose run is already in progress returns an all-zero summary at once.</li>
+ *   <li>Two triggers: {@link GetOnBoardIngestionListener} runs it in the background after the commit of
+ *       {@link com.joblens.searchprocess.api.SearchProcessActivated SearchProcessActivated}, and
+ *       {@link GetOnBoardIngestionScheduler} runs every active process, one after another, every interval after
+ *       an initial delay. Both exist only when {@code app.offer.ingestion.enabled} is true;
+ *       {@link IngestionConfig} enables async execution and scheduling.</li>
+ * </ul>
  *
  * <h2>Configuration</h2>
  * <p>{@link GetOnBoardProperties} binds {@code app.offer.getonboard.*} from {@code application.yaml} and is
