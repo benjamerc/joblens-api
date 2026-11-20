@@ -1,6 +1,7 @@
 package com.joblens.searchprocess.domain.repository;
 
 import com.joblens.searchprocess.domain.entity.SearchProcess;
+import com.joblens.searchprocess.domain.entity.SearchProcessStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -19,6 +20,9 @@ public interface SearchProcessRepository extends JpaRepository<SearchProcess, Lo
 
     @Query("select sp.id from SearchProcess sp where sp.userId = :userId")
     List<Long> findIdsByUserId(@Param("userId") Long userId);
+
+    @Query("select sp.id from SearchProcess sp where sp.status = :status order by sp.id")
+    List<Long> findIdsByStatusOrderById(@Param("status") SearchProcessStatus status);
 
     List<SearchProcess> findByUserIdOrderByCreatedAtDesc(Long userId);
 

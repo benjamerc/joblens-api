@@ -1,5 +1,6 @@
 package com.joblens.searchprocess.api;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -24,4 +25,9 @@ public interface SearchProcessApi {
      * process.
      */
     Optional<SearchProcessCurrentState> findCurrentStateById(Long searchProcessId);
+
+    /**
+     * Finds the internal ids of all active search processes, of every user, ordered by id.
+     */
+    List<Long> findActiveProcessIds();
 }

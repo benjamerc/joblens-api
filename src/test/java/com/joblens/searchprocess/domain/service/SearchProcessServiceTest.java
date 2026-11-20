@@ -4,6 +4,7 @@ import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.configuration.api.ConfigurationApi;
 import com.joblens.cv.api.CvApi;
 import com.joblens.offer.api.OfferApi;
+import com.joblens.searchprocess.api.SearchProcessActivated;
 import com.joblens.searchprocess.api.SearchProcessCurrentState;
 import com.joblens.searchprocess.domain.entity.SearchProcess;
 import com.joblens.searchprocess.domain.entity.SearchProcessStatus;
@@ -22,6 +23,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Instant;
@@ -63,11 +65,15 @@ class SearchProcessServiceTest {
     @Mock
     private OfferApi offerApi;
 
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     private SearchProcessService searchProcessService;
 
     @BeforeEach
     void setUp() {
-        searchProcessService = new SearchProcessService(searchProcessRepository, cvApi, configurationApi, offerApi);
+        searchProcessService = new SearchProcessService(searchProcessRepository, cvApi, configurationApi, offerApi,
+                eventPublisher);
     }
 
     // create
@@ -461,6 +467,88 @@ class SearchProcessServiceTest {
         verify(searchProcessRepository, never()).flush();
     }
 
+    // assignConfiguration: SearchProcessActivated
+
+    @Test
+    void assignConfiguration_processWithoutConfiguration_publishesSearchProcessActivated() {
+        SearchProcess searchProcess = givenOwnProcess(persistedSearchProcess());
+        UUID configurationPublicId = UUID.randomUUID();
+        when(configurationApi.findOwnedConfigurationIdBySearchProcess(configurationPublicId, SEARCH_PROCESS_ID))
+                .thenReturn(Optional.of(11L));
+
+        searchProcessService.assignConfiguration(AUTHENTICATED_USER, searchProcess.getPublicId(),
+                configurationPublicId);
+
+        verify(eventPublisher).publishEvent(new SearchProcessActivated(SEARCH_PROCESS_ID));
+    }
+
+    @Test
+    void assignConfiguration_processWithConfiguration_doesNotPublishSearchProcessActivated() {
+        SearchProcess searchProcess = givenOwnProcess(persistedSearchProcess());
+        searchProcess.assignConfiguration(11L);
+        UUID configurationPublicId = UUID.randomUUID();
+        when(configurationApi.findOwnedConfigurationIdBySearchProcess(configurationPublicId, SEARCH_PROCESS_ID))
+                .thenReturn(Optional.of(12L));
+
+        searchProcessService.assignConfiguration(AUTHENTICATED_USER, searchProcess.getPublicId(),
+                configurationPublicId);
+
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    void assignConfiguration_processNotFoundForUser_doesNotPublishSearchProcessActivated() {
+        UUID publicId = givenProcessNotFound();
+
+        assertThatThrownBy(() -> searchProcessService.assignConfiguration(AUTHENTICATED_USER, publicId,
+                UUID.randomUUID()))
+                .isInstanceOf(SearchProcessNotFoundException.class);
+        verifyNoInteractions(eventPublisher);
+    }
+
+    // The process has no configuration, so a successful assignment would publish.
+    @Test
+    void assignConfiguration_configurationNotFoundForProcess_doesNotPublishSearchProcessActivated() {
+        SearchProcess searchProcess = givenOwnProcess(persistedSearchProcess());
+        UUID configurationPublicId = UUID.randomUUID();
+        when(configurationApi.findOwnedConfigurationIdBySearchProcess(configurationPublicId, SEARCH_PROCESS_ID))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> searchProcessService.assignConfiguration(AUTHENTICATED_USER,
+                searchProcess.getPublicId(), configurationPublicId))
+                .isInstanceOf(ConfigurationToAssignNotFoundException.class);
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    void resume_pausedProcess_doesNotPublishSearchProcessActivated() {
+        SearchProcess searchProcess = givenOwnProcess(persistedSearchProcess());
+        searchProcess.assignConfiguration(11L);
+        searchProcess.pause();
+
+        searchProcessService.resume(AUTHENTICATED_USER, searchProcess.getPublicId());
+
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    void pause_activeProcess_doesNotPublishSearchProcessActivated() {
+        SearchProcess searchProcess = givenOwnProcess();
+
+        searchProcessService.pause(AUTHENTICATED_USER, searchProcess.getPublicId());
+
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    void update_ownProcess_doesNotPublishSearchProcessActivated() {
+        SearchProcess searchProcess = givenOwnProcess();
+
+        searchProcessService.update(AUTHENTICATED_USER, searchProcess.getPublicId(), NAME, DESCRIPTION);
+
+        verifyNoInteractions(eventPublisher);
+    }
+
     // delete
 
     @Test
@@ -596,6 +684,16 @@ class SearchProcessServiceTest {
         when(searchProcessRepository.findById(SEARCH_PROCESS_ID)).thenReturn(Optional.empty());
 
         assertThat(searchProcessService.findCurrentStateById(SEARCH_PROCESS_ID)).isEmpty();
+    }
+
+    // findActiveProcessIds
+
+    @Test
+    void findActiveProcessIds_activeProcesses_returnsIdsOfActiveStatusOnly() {
+        when(searchProcessRepository.findIdsByStatusOrderById(SearchProcessStatus.ACTIVE))
+                .thenReturn(List.of(3L, 5L));
+
+        assertThat(searchProcessService.findActiveProcessIds()).containsExactly(3L, 5L);
     }
 
     private SearchProcess givenOwnProcess() {

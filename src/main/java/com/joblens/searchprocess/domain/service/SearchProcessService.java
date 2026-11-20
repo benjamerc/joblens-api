@@ -4,6 +4,7 @@ import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.configuration.api.ConfigurationApi;
 import com.joblens.cv.api.CvApi;
 import com.joblens.offer.api.OfferApi;
+import com.joblens.searchprocess.api.SearchProcessActivated;
 import com.joblens.searchprocess.api.SearchProcessApi;
 import com.joblens.searchprocess.api.SearchProcessCurrentState;
 import com.joblens.searchprocess.domain.entity.SearchProcess;
@@ -14,6 +15,7 @@ import com.joblens.searchprocess.domain.exception.SearchProcessNotFoundException
 import com.joblens.searchprocess.domain.repository.SearchProcessRepository;
 import com.joblens.searchprocess.web.dto.response.SearchProcessResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +31,7 @@ public class SearchProcessService implements SearchProcessApi {
     private final CvApi cvApi;
     private final ConfigurationApi configurationApi;
     private final OfferApi offerApi;
+    private final ApplicationEventPublisher eventPublisher;
 
     public SearchProcessResponse create(AuthenticatedUser authenticatedUser, String name, String description) {
         SearchProcess savedSearchProcess = searchProcessRepository.save(
@@ -92,9 +95,13 @@ public class SearchProcessService implements SearchProcessApi {
         Long configurationId = configurationApi
                 .findOwnedConfigurationIdBySearchProcess(configurationPublicId, searchProcess.getId())
                 .orElseThrow(ConfigurationToAssignNotFoundException::new);
+        boolean firstConfiguration = searchProcess.getCurrentConfigurationId() == null;
         searchProcess.assignConfiguration(configurationId);
         // The response needs the updatedAt that @UpdateTimestamp only generates at flush time.
         searchProcessRepository.flush();
+        if (firstConfiguration) {
+            eventPublisher.publishEvent(new SearchProcessActivated(searchProcess.getId()));
+        }
         return toResponse(searchProcess);
     }
 
@@ -140,6 +147,11 @@ public class SearchProcessService implements SearchProcessApi {
                 .map(searchProcess -> new SearchProcessCurrentState(
                         searchProcess.getStatus() == SearchProcessStatus.ACTIVE,
                         searchProcess.getCurrentConfigurationId()));
+    }
+
+    @Override
+    public List<Long> findActiveProcessIds() {
+        return searchProcessRepository.findIdsByStatusOrderById(SearchProcessStatus.ACTIVE);
     }
 
     private SearchProcess findOwnedSearchProcess(AuthenticatedUser authenticatedUser, UUID publicId) {
