@@ -231,8 +231,8 @@ class GetOnBoardIngestionServiceTest {
         givenFetchedJobs(job("https://jobs.example.com/java"));
         Offer existing = existingOffer("https://jobs.example.com/java", 50L);
         when(offerRepository.findByUrl("https://jobs.example.com/java")).thenReturn(Optional.of(existing));
-        when(searchProcessOfferRepository.existsById(
-                new SearchProcessOfferId(SEARCH_PROCESS_ID, 50L, CONFIGURATION_ID))).thenReturn(true);
+        when(searchProcessOfferRepository.findEvaluatedOfferId(SEARCH_PROCESS_ID, existing.getPublicId()))
+                .thenReturn(Optional.of(50L));
 
         IngestionSummary summary = ingestionService.run(SEARCH_PROCESS_ID);
 
@@ -242,14 +242,34 @@ class GetOnBoardIngestionServiceTest {
         verify(searchProcessOfferRepository, never()).save(any());
     }
 
+    // An evaluation keeps its score and configuration: a new configuration does not score the offer again.
+    @Test
+    void run_existingOfferEvaluatedUnderDifferentConfiguration_skipsWithoutCallingLlm() {
+        givenActiveProcessWithCriteria();
+        givenFetchedJobs(job("https://jobs.example.com/java"));
+        Offer existing = existingOffer("https://jobs.example.com/java", 50L);
+        when(offerRepository.findByUrl("https://jobs.example.com/java")).thenReturn(Optional.of(existing));
+        // The process has evaluated the offer, under a configuration other than CONFIGURATION_ID.
+        when(searchProcessOfferRepository.findEvaluatedOfferId(SEARCH_PROCESS_ID, existing.getPublicId()))
+                .thenReturn(Optional.of(50L));
+
+        IngestionSummary summary = ingestionService.run(SEARCH_PROCESS_ID);
+
+        assertThat(summary).isEqualTo(new IngestionSummary(1, 0, 1, 0));
+        verifyNoInteractions(offerNormalizer, offerScorer);
+        verify(offerRepository, never()).save(any());
+        verify(searchProcessOfferRepository, never()).save(any());
+        verify(searchProcessOfferRepository, never()).existsById(any());
+    }
+
     @Test
     void run_existingOfferNotEvaluatedForConfiguration_scoresWithoutNormalizingAgain() {
         givenActiveProcessWithCriteria();
         givenFetchedJobs(job("https://jobs.example.com/java"));
         Offer existing = existingOffer("https://jobs.example.com/java", 50L);
         when(offerRepository.findByUrl("https://jobs.example.com/java")).thenReturn(Optional.of(existing));
-        when(searchProcessOfferRepository.existsById(
-                new SearchProcessOfferId(SEARCH_PROCESS_ID, 50L, CONFIGURATION_ID))).thenReturn(false);
+        when(searchProcessOfferRepository.findEvaluatedOfferId(SEARCH_PROCESS_ID, existing.getPublicId()))
+                .thenReturn(Optional.empty());
         when(offerScorer.score(existing, DEFAULT_SCORING_CRITERIA)).thenReturn(SCORE);
 
         IngestionSummary summary = ingestionService.run(SEARCH_PROCESS_ID);

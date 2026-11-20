@@ -835,6 +835,21 @@ class SearchProcessOfferRepositoryTest {
                 .contains(offer.getId());
     }
 
+    // The lookup ignores the configuration: an evaluation under a configuration other than the newest one counts.
+    @Test
+    void findEvaluatedOfferId_offerEvaluatedOnlyUnderOtherConfiguration_returnsOfferId() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long oldConfigurationId = persistConfiguration(searchProcessId);
+        persistConfiguration(searchProcessId);
+        Offer offer = persistOffer("Java developer");
+        persistSearchProcessOffer(searchProcessId, offer.getId(), oldConfigurationId, SCORE);
+        entityManager.clear();
+
+        assertThat(searchProcessOfferRepository.findEvaluatedOfferId(searchProcessId, offer.getPublicId()))
+                .contains(offer.getId());
+    }
+
     @Test
     void findEvaluatedOfferId_offerWithoutEvaluations_returnsEmpty() {
         Long owner = persistUser(entityManager, "owner@example.com");
