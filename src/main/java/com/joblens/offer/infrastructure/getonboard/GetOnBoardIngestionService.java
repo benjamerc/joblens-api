@@ -106,6 +106,7 @@ public class GetOnBoardIngestionService {
                     continue;
                 }
                 Optional<Offer> existing = offerRepository.findByUrl(offer.getUrl());
+                // An offer whose evaluation failed has no saved evaluation, so a later run tries it again.
                 if (existing.isPresent() && searchProcessOfferRepository.findEvaluatedOfferId(
                         searchProcessId, existing.get().getPublicId()).isPresent()) {
                     skipped++;
