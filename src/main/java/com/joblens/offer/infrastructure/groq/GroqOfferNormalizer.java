@@ -33,7 +33,7 @@ public class GroqOfferNormalizer implements OfferNormalizer {
 
             location:
             - Work mode ONSITE or HYBRID: "City, Country". Include the city only if the text states it; otherwise just the country. Example: "Santiago, Chile" or "Chile".
-            - Work mode REMOTE: "Remoto", plus the country or region restriction only if one is stated. Example: "Remoto - Latinoamérica" or "Remoto".
+            - Work mode REMOTE: "Remoto - " plus the country or region restriction, only if one is stated. A restriction counts as stated when it appears in the title or the description. Examples: "LATAM" in the title -> "Remoto - Latinoamérica"; "trabajo remoto en Colombia y Perú" -> "Remoto - Colombia y Perú"; "remotamente desde Colombia" -> "Remoto - Colombia". If no restriction is stated: "No especificada". Never infer a restriction from the company name, the technologies or the language of the text.
             - If the location is unknown: "No especificada".
             - At most 255 characters.
             """;
