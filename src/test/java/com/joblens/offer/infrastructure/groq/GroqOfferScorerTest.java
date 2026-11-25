@@ -196,7 +196,8 @@ class GroqOfferScorerTest {
                 .contains("a REMOTE offer with no stated restriction matches any location.")
                 .contains("matches when the criteria country is inside it.")
                 .contains("For ONSITE or HYBRID offers, compare city and country.")
-                .contains("if the offer requires or centers on an excluded keyword, the score is at most 20.")
+                .contains("if the offer requires or centers on an excluded keyword, the score is in the lowest"
+                        + " band of the scale.")
                 .contains("Matching ignores case and goes by concept: excluding \"Java\" does not match"
                         + " \"JavaScript\".")
                 .contains("justification: 1 to 3 sentences, at most 300 characters.")

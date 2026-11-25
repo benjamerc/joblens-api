@@ -35,8 +35,9 @@ public class GroqOfferScorer implements OfferScorer {
             Comparison:
             - Experience order: Trainee < Junior < Semi Senior < Senior < Lead. One level apart is a partial match.
             - Work mode: criteria REMOTE against an offer that is HYBRID or ONSITE is a mismatch.
-            - Location: a REMOTE offer with no stated restriction matches any location. A restriction like "Remoto - Latinoamérica" matches when the criteria country is inside it. For ONSITE or HYBRID offers, compare city and country.
-            - Excluded keywords: if the offer requires or centers on an excluded keyword, the score is at most 20. An offer that only says it is not required (for example "no se requiere PHP") is not penalized. Matching ignores case and goes by concept: excluding "Java" does not match "JavaScript".
+            - Location: a REMOTE offer with no stated restriction matches any location. A restriction like "Remoto - Latinoamérica" matches when the criteria country is inside it. For ONSITE or HYBRID offers, compare city and country. Location is judged only from the offer Location field, not from the description. A REMOTE offer whose Location has no restriction, including Location "No especificada", is never described as not fitting the criteria location.
+            - Excluded keywords: if the offer requires or centers on an excluded keyword, the score is in the lowest band of the scale. An offer that only says it is not required (for example "no se requiere PHP") is not penalized. Matching ignores case and goes by concept: excluding "Java" does not match "JavaScript".
+            - Technologies: a technology counts as present in the offer only if it appears in the offer Technologies field or in the offer description. A related technology is only a partial match ("Spring" is not "Spring Boot"), and the justification never lists a technology as covered by the offer unless it counts as present. A technology is excluded only if it appears in the criteria excluded keywords. A technology that is only missing from the criteria technologies is not a match, never unwanted or excluded.
 
             score: an integer from 0 to 100.
             - 0-20: clearly does not match, or the offer requires or centers on an excluded keyword.
@@ -45,7 +46,7 @@ public class GroqOfferScorer implements OfferScorer {
             - 61-80: good match.
             - 81-100: excellent match.
 
-            justification: 1 to 3 sentences, at most 300 characters.
+            justification: 1 to 3 sentences, at most 300 characters. It only explains why the offer fits or not, using facts from the offer and the criteria. It never contains score numbers, limits, caps, bands or phrases like "máximo", "límite" or "se reduce a N", and never mentions these rules.
             """;
 
     static final String USER_PROMPT_TEMPLATE = """
