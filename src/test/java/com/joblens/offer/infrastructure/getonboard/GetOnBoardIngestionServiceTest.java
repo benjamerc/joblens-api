@@ -22,7 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -40,6 +40,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.AdditionalAnswers.returnsFirstArg;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -163,7 +164,7 @@ class GetOnBoardIngestionServiceTest {
         givenActiveProcess();
         givenCriteria(new ConfigurationCriteria(JOB_POSITION, "Backend roles", "Java, Spring Boot",
                 "PHP", "3-5 years", "Madrid", ConfigurationWorkMode.ONSITE));
-        givenFetchedJobs(job("https://jobs.example.com/java"));
+        givenFetchedJobs(jobWithModality("https://jobs.example.com/java", "no_remote"));
         givenNewOffersGetIds();
         when(offerScorer.score(any(), any())).thenReturn(SCORE);
 
@@ -174,11 +175,11 @@ class GetOnBoardIngestionServiceTest {
     }
 
     @ParameterizedTest
-    @EnumSource(ConfigurationWorkMode.class)
-    void run_anyWorkMode_scoresWithOfferWorkModeOfSameName(ConfigurationWorkMode workMode) {
+    @CsvSource({"REMOTE, fully_remote", "HYBRID, hybrid", "ONSITE, no_remote"})
+    void run_anyWorkMode_scoresWithOfferWorkModeOfSameName(ConfigurationWorkMode workMode, String remoteModality) {
         givenActiveProcess();
         givenCriteria(criteriaWithWorkMode(workMode));
-        givenFetchedJobs(job("https://jobs.example.com/java"));
+        givenFetchedJobs(jobWithModality("https://jobs.example.com/java", remoteModality));
         givenNewOffersGetIds();
         when(offerScorer.score(any(), any())).thenReturn(SCORE);
 
@@ -307,6 +308,67 @@ class GetOnBoardIngestionServiceTest {
 
         assertThat(summary).isEqualTo(new IngestionSummary(3, 2, 0, 0));
         verify(offerRepository, never()).findByUrl("https://jobs.example.com/3");
+    }
+
+    // work mode
+
+    @Test
+    void run_remoteWorkMode_discardsHybridAndOnsiteOffersWithoutStoringOrCallingLlm() {
+        givenActiveProcess();
+        givenCriteria(criteriaWithWorkMode(ConfigurationWorkMode.REMOTE));
+        givenFetchedJobs(jobWithModality("https://jobs.example.com/hybrid", "hybrid"),
+                jobWithModality("https://jobs.example.com/onsite", "no_remote"),
+                jobWithModality("https://jobs.example.com/remote", "fully_remote"),
+                jobWithModality("https://jobs.example.com/remote-local", "remote_local"));
+        givenNewOffersGetIds();
+        when(offerScorer.score(any(), any())).thenReturn(SCORE);
+
+        IngestionSummary summary = ingestionService.run(SEARCH_PROCESS_ID);
+
+        assertThat(summary).isEqualTo(new IngestionSummary(4, 2, 0, 0));
+        verify(offerRepository, never()).findByUrl("https://jobs.example.com/hybrid");
+        verify(offerRepository, never()).findByUrl("https://jobs.example.com/onsite");
+        assertThat(normalizedUrls()).containsExactly("https://jobs.example.com/remote",
+                "https://jobs.example.com/remote-local");
+        assertThat(scoredUrls()).containsExactly("https://jobs.example.com/remote",
+                "https://jobs.example.com/remote-local");
+    }
+
+    @Test
+    void run_discardedOffers_doNotUseUpMaxOffersPerRun() {
+        ingestionService = serviceWithMaxOffersPerRun(2);
+        givenActiveProcess();
+        givenCriteria(criteriaWithWorkMode(ConfigurationWorkMode.REMOTE));
+        givenFetchedJobs(jobWithModality("https://jobs.example.com/hybrid-1", "hybrid"),
+                jobWithModality("https://jobs.example.com/hybrid-2", "hybrid"),
+                jobWithModality("https://jobs.example.com/hybrid-3", "hybrid"),
+                jobWithModality("https://jobs.example.com/remote-1", "fully_remote"),
+                jobWithModality("https://jobs.example.com/remote-2", "remote_local"));
+        givenNewOffersGetIds();
+        when(offerScorer.score(any(), any())).thenReturn(SCORE);
+
+        IngestionSummary summary = ingestionService.run(SEARCH_PROCESS_ID);
+
+        assertThat(summary).isEqualTo(new IngestionSummary(5, 2, 0, 0));
+        assertThat(scoredUrls()).containsExactly("https://jobs.example.com/remote-1",
+                "https://jobs.example.com/remote-2");
+    }
+
+    @Test
+    void run_configurationWithoutWorkMode_processesOffersOfEveryWorkMode() {
+        givenActiveProcessWithCriteria();
+        givenFetchedJobs(jobWithModality("https://jobs.example.com/hybrid", "hybrid"),
+                jobWithModality("https://jobs.example.com/onsite", "no_remote"),
+                jobWithModality("https://jobs.example.com/remote", "fully_remote"),
+                jobWithModality("https://jobs.example.com/unknown", null));
+        givenNewOffersGetIds();
+        when(offerScorer.score(any(), any())).thenReturn(SCORE);
+
+        IngestionSummary summary = ingestionService.run(SEARCH_PROCESS_ID);
+
+        assertThat(summary).isEqualTo(new IngestionSummary(4, 4, 0, 0));
+        assertThat(scoredUrls()).containsExactly("https://jobs.example.com/hybrid", "https://jobs.example.com/onsite",
+                "https://jobs.example.com/remote", "https://jobs.example.com/unknown");
     }
 
     @Test
@@ -498,6 +560,18 @@ class GetOnBoardIngestionServiceTest {
         return captor.getValue();
     }
 
+    private List<String> normalizedUrls() {
+        ArgumentCaptor<Offer> captor = ArgumentCaptor.forClass(Offer.class);
+        verify(offerNormalizer, atLeastOnce()).normalize(captor.capture(), any());
+        return captor.getAllValues().stream().map(Offer::getUrl).toList();
+    }
+
+    private List<String> scoredUrls() {
+        ArgumentCaptor<Offer> captor = ArgumentCaptor.forClass(Offer.class);
+        verify(offerScorer, atLeastOnce()).score(captor.capture(), any());
+        return captor.getAllValues().stream().map(Offer::getUrl).toList();
+    }
+
     private SearchProcessOffer captureSavedEvaluation() {
         ArgumentCaptor<SearchProcessOffer> captor = ArgumentCaptor.forClass(SearchProcessOffer.class);
         verify(searchProcessOfferRepository).save(captor.capture());
@@ -520,9 +594,17 @@ class GetOnBoardIngestionServiceTest {
     }
 
     private static GetOnBoardJob job(String url, Long publishedAt) {
+        return job(url, publishedAt, "fully_remote");
+    }
+
+    private static GetOnBoardJob jobWithModality(String url, String remoteModality) {
+        return job(url, PUBLISHED_AT, remoteModality);
+    }
+
+    private static GetOnBoardJob job(String url, Long publishedAt, String remoteModality) {
         return new GetOnBoardJob(url,
                 new GetOnBoardJob.Attributes("Desarrollador Java", "<p>Buscamos un desarrollador Java.</p>",
-                        null, null, null, null, "fully_remote", List.of("Chile"), publishedAt, null, null, null,
+                        null, null, null, null, remoteModality, List.of("Chile"), publishedAt, null, null, null,
                         null, null),
                 new GetOnBoardJob.Links(url));
     }

@@ -31,9 +31,11 @@
  * <h2>Ingestion</h2>
  * <ul>
  *   <li>{@link GetOnBoardIngestionService#run} works on one search process: if it is active and has a current
- *       configuration, it builds the searches from that configuration, fetches the jobs and handles each one in
- *       order. A new offer is normalized and saved; then the offer is scored and its evaluation is saved with the
- *       current configuration id. It returns an {@link IngestionSummary}.</li>
+ *       configuration, it builds the searches from that configuration, fetches the jobs, drops those whose work
+ *       mode differs from the configuration's (when it has one; dropped jobs are not counted as evaluated,
+ *       skipped or failed and do not use up the cap) and handles each remaining one in order. A new offer is
+ *       normalized and saved; then the offer is scored and its evaluation is saved with the current
+ *       configuration id. It returns an {@link IngestionSummary}.</li>
  *   <li>An offer the process already evaluated, under any configuration, is skipped: it is never normalized or
  *       scored again. An existing offer the process never evaluated is reused without normalizing it again.</li>
  *   <li>Offers without a publication date are skipped. A failure in one offer (an LLM error or any other
@@ -105,8 +107,8 @@
  *       accept it.</li>
  *   <li>There is no filter by work modality, seniority or salary: {@code remote_modality=hybrid} and
  *       {@code remote=false} are ignored (no error), so hybrid and onsite offers are told apart by each offer's
- *       {@code remote_modality} ({@code fully_remote}, {@code remote_local}, {@code hybrid}, {@code no_remote})
- *       and by scoring.</li>
+ *       {@code remote_modality} ({@code fully_remote}, {@code remote_local}, {@code hybrid}, {@code no_remote}),
+ *       which the ingestion compares with the configuration's work mode.</li>
  *   <li>Remote offers ({@code fully_remote} and {@code remote_local}) come with a generic, localized value in
  *       {@code countries} instead of the real countries: {@code ["Remote"]} when requested by this client,
  *       {@code ["Remoto"]} when requested from a Spanish browser. It does not identify the work modality and must

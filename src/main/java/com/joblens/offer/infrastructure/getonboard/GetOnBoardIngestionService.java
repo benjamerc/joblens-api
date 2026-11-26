@@ -52,9 +52,9 @@ public class GetOnBoardIngestionService {
     private final Set<Long> runningProcessIds = ConcurrentHashMap.newKeySet();
 
     /**
-     * Fetches the offers matching the process's current configuration, normalizes the new ones and scores
-     * every offer the process has not evaluated yet, under any configuration. A failure while processing one
-     * offer only skips that offer.
+     * Fetches the offers matching the process's current configuration, drops those whose work mode differs from
+     * the configuration's (when it has one), normalizes the new ones and scores every remaining offer the process
+     * has not evaluated yet, under any configuration. A failure while processing one offer only skips that offer.
      *
      * @return all zeros when the process does not exist, is paused, has no configuration or is already being
      *         ingested
@@ -87,9 +87,14 @@ public class GetOnBoardIngestionService {
             return NOTHING_INGESTED;
         }
         ScoringCriteria scoringCriteria = toScoringCriteria(criteria.get());
-        List<GetOnBoardJob> jobs = getOnBoardClient.fetchOffers(searchMapper.toSearches(
+        List<GetOnBoardJob> fetched = getOnBoardClient.fetchOffers(searchMapper.toSearches(
                 criteria.get().jobPosition(), criteria.get().location(),
                 criteria.get().workMode() == ConfigurationWorkMode.REMOTE));
+        // The work mode is a hard requirement: other offers are dropped before they count toward the cap.
+        WorkMode requiredWorkMode = scoringCriteria.workMode();
+        List<GetOnBoardJob> jobs = requiredWorkMode == null ? fetched : fetched.stream()
+                .filter(job -> jobMapper.toWorkMode(job) == requiredWorkMode)
+                .toList();
 
         int evaluated = 0;
         int skipped = 0;
@@ -134,7 +139,7 @@ public class GetOnBoardIngestionService {
                 failed++;
             }
         }
-        return new IngestionSummary(jobs.size(), evaluated, skipped, failed);
+        return new IngestionSummary(fetched.size(), evaluated, skipped, failed);
     }
 
     private Offer normalizeAndSave(Offer offer, GetOnBoardJob job) {

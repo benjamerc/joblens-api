@@ -94,6 +94,15 @@ public class GetOnBoardJobMapper {
                 .collect(Collectors.joining(", "));
     }
 
+    /**
+     * Returns the work mode {@link #toOffer} gives the job, without mapping the rest; UNKNOWN when the job has no
+     * attributes.
+     */
+    public WorkMode toWorkMode(GetOnBoardJob job) {
+        GetOnBoardJob.Attributes attributes = job == null ? null : job.attributes();
+        return toWorkMode(attributes == null ? null : attributes.remoteModality());
+    }
+
     private WorkMode toWorkMode(String remoteModality) {
         return switch (remoteModality) {
             case "fully_remote", "remote_local" -> WorkMode.REMOTE;
