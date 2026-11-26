@@ -208,7 +208,8 @@ class GroqOfferScorerTest {
                 .contains("It names the work mode in plain Spanish (\"remoto\", \"híbrido\", \"presencial\") and simply"
                         + " leaves out any unknown or missing value.")
                 .contains("It only explains, in the user's own terms, what matches and what does not between the offer"
-                        + " and what the user asked for, for example \"no menciona PHP, que excluiste\".")
+                        + " and what the user asked for, for example \"no menciona Spring Boot, que buscas\".")
+                .contains("It does not mention an excluded keyword unless the offer requires or centers on it.")
                 .contains("addressing the user directly in the neutral \"tú\" form, never in voseo")
                 .contains("It never refers to the user in third person (\"el usuario\", \"el candidato\", \"la búsqueda\","
                         + " \"el criterio\", \"el perfil\").")
