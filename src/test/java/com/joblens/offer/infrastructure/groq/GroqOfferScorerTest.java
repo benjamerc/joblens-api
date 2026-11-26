@@ -188,10 +188,8 @@ class GroqOfferScorerTest {
         assertThat(GroqOfferScorer.SYSTEM_INSTRUCTION)
                 .contains("A criterion with (none) means no preference: ignore it.")
                 .contains("An unknown offer value ((none) or UNKNOWN) must not lower the score by itself.")
-                .contains("Priorities: job position and technologies matter most, then experience, then location"
-                        + " and work mode.")
+                .contains("Priorities: job position and technologies matter most, then experience, then location.")
                 .contains("Trainee < Junior < Semi Senior < Senior < Lead. One level apart is a partial match.")
-                .contains("criteria REMOTE against an offer that is HYBRID or ONSITE is a mismatch.")
                 .contains("a REMOTE offer with no stated restriction matches any location.")
                 .contains("matches when the criteria country is inside it.")
                 .contains("For ONSITE or HYBRID offers, compare city and country.")
@@ -200,7 +198,13 @@ class GroqOfferScorerTest {
                 .contains("Matching ignores case and goes by concept: excluding \"Java\" does not match"
                         + " \"JavaScript\".")
                 .contains("justification: 1 to 3 sentences, at most 300 characters.")
-                .doesNotContain("lower the score strongly");
+                .contains("addressing the user directly in the neutral \"tú\" form, never in voseo")
+                .contains("It never refers to the user in third person (\"el usuario\", \"el candidato\", \"la búsqueda\","
+                        + " \"el criterio\", \"el perfil\").")
+                .contains("Example of the tone: \"Coincide con Java y Spring Boot que buscas, pero pide Senior y tú"
+                        + " indicaste Junior.\"")
+                .doesNotContain("lower the score strongly")
+                .doesNotContain("Work mode: criteria REMOTE");
     }
 
     // invalid answers
