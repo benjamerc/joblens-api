@@ -82,19 +82,21 @@
  *   <li>description = {@code description}, {@code functions} and {@code desirable}, in that order, each one
  *       cleaned; empty parts are skipped and the rest are joined with one blank line, with no labels.
  *       {@code projects} and {@code benefits} are left out.</li>
- *   <li>experience and location are left null: a later step fills each one only when the offer text states
- *       it; otherwise it stays null.
+ *   <li>experience and location are left null: a later step fills each one only when the offer text or the
+ *       hints state it; otherwise it stays null.
  *       {@link GetOnBoardJobMapper#toNormalizationHints} gives that step the platform-neutral
- *       {@link com.joblens.offer.domain.normalization.NormalizationHints NormalizationHints}: the seniority name
- *       and the countries, without Get on Board's {@code "Remote"} pseudo-country (see the API contract
- *       below).</li>
+ *       {@link com.joblens.offer.domain.normalization.NormalizationHints NormalizationHints}: the seniority name,
+ *       the countries (from {@code countries} and {@code location_tenants}, without duplicates and without
+ *       Get on Board's {@code "Remote"} pseudo-country, see the API contract below) and the region names from
+ *       {@code location_regions}.</li>
  *   <li>Null relationships and null optional fields never make the mapping fail.</li>
  * </ul>
  *
  * <h2>API contract (verified against the real API)</h2>
  * <ul>
  *   <li>{@code GET /search/jobs} with {@code query}, {@code remote}, {@code country_code}, {@code expand[]}
- *       ({@code company}, {@code tags}, {@code seniority}), {@code page} (starts at 1) and {@code per_page}
+ *       ({@code company}, {@code tags}, {@code seniority}, {@code location_tenants}, {@code location_regions}),
+ *       {@code page} (starts at 1) and {@code per_page}
  *       (maximum 120).</li>
  *   <li>{@code remote} and {@code country_code} in the same request return HTTP 422 ("Localization
  *       conflict").</li>
@@ -108,12 +110,15 @@
  *   <li>Remote offers ({@code fully_remote} and {@code remote_local}) come with a generic, localized value in
  *       {@code countries} instead of the real countries: {@code ["Remote"]} when requested by this client,
  *       {@code ["Remoto"]} when requested from a Spanish browser. It does not identify the work modality and must
- *       not be compared against. The countries where a {@code remote_local} offer can really be done appear only
- *       in the offer text.</li>
+ *       not be compared against. The countries and regions where a {@code remote_local} offer can really be done
+ *       come in {@code location_tenants} (countries) and {@code location_regions} (regions), with English names;
+ *       both are empty for {@code fully_remote} offers. Not expanded, they are bare numeric ids that
+ *       {@code /countries} and {@code /regions} cannot resolve, because those lists use text ids.</li>
  *   <li>Response: {@code {"data": [jobs], "meta": {"page", "per_page", "total_pages"}}}. Each job has
  *       {@code id}, {@code type}, {@code attributes} and {@code links.public_url}. {@code seniority} and
- *       {@code company} are shaped as {@code {"data": {"attributes": {"name"}}}}, {@code tags} as
- *       {@code {"data": [{"attributes": {"name"}}]}}; {@code data} can be null.</li>
+ *       {@code company} are shaped as {@code {"data": {"attributes": {"name"}}}}; {@code tags},
+ *       {@code location_tenants} and {@code location_regions} as {@code {"data": [{"attributes": {"name"}}]}};
+ *       {@code data} can be null.</li>
  *   <li>{@code description}, {@code projects}, {@code functions}, {@code benefits} and {@code desirable} are
  *       HTML. {@code published_at} is in Unix seconds.</li>
  *   <li>No rate limit is documented; the client waits between requests anyway.</li>

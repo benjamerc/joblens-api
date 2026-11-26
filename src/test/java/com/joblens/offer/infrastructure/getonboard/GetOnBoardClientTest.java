@@ -92,7 +92,8 @@ class GetOnBoardClientTest {
                     assertThat(params.get("query")).containsExactly("java");
                     assertThat(params.get("page")).containsExactly("2");
                     assertThat(params.get("per_page")).containsExactly("10");
-                    assertThat(params.get("expand[]")).containsExactly("company", "tags", "seniority");
+                    assertThat(params.get("expand[]")).containsExactly("company", "tags", "seniority",
+                            "location_tenants", "location_regions");
                 })
                 .andRespond(withSuccess(page(2, 10, 2, SONDA_JOB), MediaType.APPLICATION_JSON));
 
@@ -165,7 +166,9 @@ class GetOnBoardClientTest {
                 1793993376L,
                 toOne("Semi Senior"),
                 new GetOnBoardJob.ToMany(List.of(named("Java"), named("React"), named("Spring Boot"))),
-                toOne("SONDA"));
+                toOne("SONDA"),
+                null,
+                null);
         GetOnBoardJob expectedJob = new GetOnBoardJob(SONDA_ID, expectedAttributes,
                 new GetOnBoardJob.Links("https://www.getonbrd.com/jobs/desarrollador-java-sonda-santiago"));
         assertThat(response).isEqualTo(new GetOnBoardSearchResponse(
@@ -201,7 +204,11 @@ class GetOnBoardClientTest {
                     "tags": {"data": [{"id": "angular", "type": "tag",
                       "attributes": {"name": "Angular", "keywords": "AngularJS, Angular 2"}}]},
                     "company": {"data": {"id": "ci-canada", "type": "company",
-                      "attributes": {"name": "CI Canadá", "country": "CO", "web": "https://cicanada.com"}}}
+                      "attributes": {"name": "CI Canadá", "country": "CO", "web": "https://cicanada.com"}}},
+                    "location_tenants": {"data": [{"id": "chile", "type": "country",
+                      "attributes": {"name": "Chile"}}]},
+                    "location_regions": {"data": [{"id": "south_america", "type": "region",
+                      "attributes": {"name": "South America"}}]}
                   },
                   "links": {"public_url": "https://www.getonbrd.com/jobs/desarrollador-full-stack-java-ci-canada-remote"}
                 }
@@ -218,6 +225,8 @@ class GetOnBoardClientTest {
         assertThat(parsed.attributes().seniority()).isEqualTo(toOne("Semi Senior"));
         assertThat(parsed.attributes().tags().data()).containsExactly(named("Angular"));
         assertThat(parsed.attributes().company()).isEqualTo(toOne("CI Canadá"));
+        assertThat(parsed.attributes().locationTenants().data()).containsExactly(named("Chile"));
+        assertThat(parsed.attributes().locationRegions().data()).containsExactly(named("South America"));
     }
 
     @Test

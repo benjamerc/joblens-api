@@ -522,7 +522,8 @@ class GetOnBoardIngestionServiceTest {
     private static GetOnBoardJob job(String url, Long publishedAt) {
         return new GetOnBoardJob(url,
                 new GetOnBoardJob.Attributes("Desarrollador Java", "<p>Buscamos un desarrollador Java.</p>",
-                        null, null, null, null, "fully_remote", List.of("Chile"), publishedAt, null, null, null),
+                        null, null, null, null, "fully_remote", List.of("Chile"), publishedAt, null, null, null,
+                        null, null),
                 new GetOnBoardJob.Links(url));
     }
 }

@@ -30,7 +30,7 @@ import static org.mockito.Mockito.when;
 
 class GroqOfferNormalizerTest {
 
-    private static final NormalizationHints HINTS = new NormalizationHints("Semi Senior", List.of("Chile"));
+    private static final NormalizationHints HINTS = new NormalizationHints("Semi Senior", List.of("Chile"), List.of());
 
     private static final GroqProperties PROPERTIES = new GroqProperties(URI.create("https://api.groq.com/openai/v1"),
             "openai/gpt-oss-120b", "openai/gpt-oss-20b", "test-api-key", "low", Duration.ofSeconds(30));
@@ -107,12 +107,14 @@ class GroqOfferNormalizerTest {
     void normalize_offerAndHints_sendsThemInUserPrompt() {
         answer("{\"experience\": \"Semi Senior\", \"location\": \"Chile\"}");
 
-        normalizer.normalize(offer(), new NormalizationHints("Semi Senior", List.of("Chile", "Argentina")));
+        normalizer.normalize(offer(), new NormalizationHints("Semi Senior", List.of("Chile", "Argentina"),
+                List.of("South America", "Central America")));
 
         assertThat(sentPrompt()).isEqualTo("""
                 Hints:
                 - Seniority: Semi Senior
                 - Countries: Chile, Argentina
+                - Regions: South America, Central America
 
                 <offer>
                 Title: Desarrollador Java
@@ -126,12 +128,12 @@ class GroqOfferNormalizerTest {
     }
 
     @Test
-    void normalize_hintsWithoutSeniorityOrCountries_sendsNone() {
+    void normalize_hintsWithoutSeniorityCountriesOrRegions_sendsNone() {
         answer("{\"experience\": null, \"location\": null}");
 
-        normalizer.normalize(offer(), new NormalizationHints(null, null));
+        normalizer.normalize(offer(), new NormalizationHints(null, null, null));
 
-        assertThat(sentPrompt()).contains("- Seniority: (none)\n- Countries: (none)\n");
+        assertThat(sentPrompt()).contains("- Seniority: (none)\n- Countries: (none)\n- Regions: (none)\n");
     }
 
     @Test
@@ -140,12 +142,13 @@ class GroqOfferNormalizerTest {
         Offer offer = new Offer("Desarrollador Java", "   ", "https://www.getonbrd.com/jobs/java", "", null, null,
                 WorkMode.HYBRID, "Get on Board", "SONDA", Instant.parse("2026-11-06T19:29:36Z"));
 
-        normalizer.normalize(offer, new NormalizationHints("  ", List.of(" ")));
+        normalizer.normalize(offer, new NormalizationHints("  ", List.of(" "), List.of(" ")));
 
         assertThat(sentPrompt()).isEqualTo("""
                 Hints:
                 - Seniority: (none)
                 - Countries: (none)
+                - Regions: (none)
 
                 <offer>
                 Title: Desarrollador Java

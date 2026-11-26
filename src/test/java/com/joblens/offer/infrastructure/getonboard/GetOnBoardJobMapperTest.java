@@ -235,7 +235,7 @@ class GetOnBoardJobMapperTest {
     void toNormalizationHints_seniorityAndCountries_returnsBoth() {
         NormalizationHints hints = mapper.toNormalizationHints(jobWithHints(toOne(named("Semi Senior")), List.of("Chile")));
 
-        assertThat(hints).isEqualTo(new NormalizationHints("Semi Senior", List.of("Chile")));
+        assertThat(hints).isEqualTo(new NormalizationHints("Semi Senior", List.of("Chile"), List.of()));
     }
 
     @Test
@@ -308,13 +308,62 @@ class GetOnBoardJobMapperTest {
 
         NormalizationHints hints = mapper.toNormalizationHints(job);
 
-        assertThat(hints).isEqualTo(new NormalizationHints(null, List.of()));
+        assertThat(hints).isEqualTo(new NormalizationHints(null, List.of(), List.of()));
+    }
+
+    @Test
+    void toNormalizationHints_tenantsAndRegions_addsTenantsToCountriesAndReturnsRegions() {
+        NormalizationHints hints = mapper.toNormalizationHints(jobWithLocation(List.of("Remote"),
+                toMany(named("Chile"), named(" Peru ")), toMany(named("South America"), named("Central America"))));
+
+        assertThat(hints.countries()).containsExactly("Chile", "Peru");
+        assertThat(hints.regions()).containsExactly("South America", "Central America");
+    }
+
+    @Test
+    void toNormalizationHints_tenantAlsoInCountries_keepsItOnce() {
+        NormalizationHints hints = mapper.toNormalizationHints(jobWithLocation(List.of("Chile"),
+                toMany(named("Chile"), named("Argentina"), named("Argentina")), toMany(named("Europe"), named("Europe"))));
+
+        assertThat(hints.countries()).containsExactly("Chile", "Argentina");
+        assertThat(hints.regions()).containsExactly("Europe");
+    }
+
+    @ParameterizedTest
+    @MethodSource("locationsWithoutNames")
+    void toNormalizationHints_tenantsAndRegionsWithoutNames_returnsEmptyLists(GetOnBoardJob.ToMany location) {
+        NormalizationHints hints = mapper.toNormalizationHints(jobWithLocation(List.of("Remote"), location, location));
+
+        assertThat(hints.countries()).isEmpty();
+        assertThat(hints.regions()).isEmpty();
+    }
+
+    private static Stream<GetOnBoardJob.ToMany> locationsWithoutNames() {
+        return Stream.of(
+                null,
+                new GetOnBoardJob.ToMany(null),
+                toMany(),
+                // Shape of a relationship that was not expanded: {"id": 7, "type": "location_tenant"}.
+                toMany(new GetOnBoardJob.NamedResource(null)),
+                toMany(named(null)),
+                toMany(named("  "))
+        );
     }
 
     private static GetOnBoardJob jobWithHints(GetOnBoardJob.ToOne seniority, List<String> countries) {
+        return jobWithHints(seniority, countries, null, null);
+    }
+
+    private static GetOnBoardJob jobWithLocation(List<String> countries, GetOnBoardJob.ToMany tenants,
+                                                 GetOnBoardJob.ToMany regions) {
+        return jobWithHints(toOne(named("Senior")), countries, tenants, regions);
+    }
+
+    private static GetOnBoardJob jobWithHints(GetOnBoardJob.ToOne seniority, List<String> countries,
+                                              GetOnBoardJob.ToMany tenants, GetOnBoardJob.ToMany regions) {
         GetOnBoardJob.Attributes attributes = new GetOnBoardJob.Attributes(
                 "Desarrollador Java", DESCRIPTION, null, FUNCTIONS, null, DESIRABLE, "hybrid", countries,
-                PUBLISHED_AT, seniority, TAGS, COMPANY);
+                PUBLISHED_AT, seniority, TAGS, COMPANY, tenants, regions);
         return new GetOnBoardJob("desarrollador-java-sonda-santiago", attributes,
                 new GetOnBoardJob.Links("https://www.getonbrd.com/jobs/desarrollador-java-sonda-santiago"));
     }
@@ -342,7 +391,9 @@ class GetOnBoardJobMapperTest {
                 publishedAt,
                 toOne(named("Semi Senior")),
                 tags,
-                company);
+                company,
+                null,
+                null);
         return new GetOnBoardJob("desarrollador-java-sonda-santiago", attributes,
                 new GetOnBoardJob.Links("https://www.getonbrd.com/jobs/desarrollador-java-sonda-santiago"));
     }

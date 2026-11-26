@@ -29,7 +29,11 @@ public record GetOnBoardJob(
             @JsonProperty("published_at") Long publishedAt,
             ToOne seniority,
             ToMany tags,
-            ToOne company
+            ToOne company,
+            /** Countries where a remote_local offer can be done. */
+            @JsonProperty("location_tenants") ToMany locationTenants,
+            /** Regions where a remote_local offer can be done. */
+            @JsonProperty("location_regions") ToMany locationRegions
     ) {
     }
 

@@ -7,10 +7,12 @@ import java.util.List;
  *
  * @param seniority nullable
  * @param countries never null; real countries only
+ * @param regions   never null; region names, such as "South America"
  */
-public record NormalizationHints(String seniority, List<String> countries) {
+public record NormalizationHints(String seniority, List<String> countries, List<String> regions) {
 
     public NormalizationHints {
         countries = countries == null ? List.of() : List.copyOf(countries);
+        regions = regions == null ? List.of() : List.copyOf(regions);
     }
 }

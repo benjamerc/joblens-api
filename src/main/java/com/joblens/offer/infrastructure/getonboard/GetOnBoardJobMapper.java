@@ -40,19 +40,38 @@ public class GetOnBoardJobMapper {
     public NormalizationHints toNormalizationHints(GetOnBoardJob job) {
         GetOnBoardJob.Attributes attributes = job == null ? null : job.attributes();
         if (attributes == null) {
-            return new NormalizationHints(null, List.of());
+            return new NormalizationHints(null, List.of(), List.of());
         }
         GetOnBoardJob.ToOne seniority = attributes.seniority();
         String seniorityName = seniority == null ? null : nameOf(seniority.data());
-        List<String> countries = attributes.countries() == null ? List.of() : attributes.countries().stream()
+        // The countries a remote_local offer accepts come only in location_tenants.
+        Stream<String> platformCountries = attributes.countries() == null
+                ? Stream.empty()
+                : attributes.countries().stream();
+        List<String> countries = Stream.concat(platformCountries, namesOf(attributes.locationTenants()).stream())
                 .filter(Objects::nonNull)
                 .map(String::strip)
                 .filter(country -> !country.isEmpty())
                 .filter(country -> !country.equalsIgnoreCase(REMOTE_COUNTRY))
+                .distinct()
                 .toList();
         return new NormalizationHints(
                 seniorityName == null || seniorityName.isBlank() ? null : seniorityName.strip(),
-                countries);
+                countries,
+                namesOf(attributes.locationRegions()));
+    }
+
+    private static List<String> namesOf(GetOnBoardJob.ToMany relationship) {
+        if (relationship == null || relationship.data() == null) {
+            return List.of();
+        }
+        return relationship.data().stream()
+                .map(GetOnBoardJobMapper::nameOf)
+                .filter(Objects::nonNull)
+                .map(String::strip)
+                .filter(name -> !name.isEmpty())
+                .distinct()
+                .toList();
     }
 
     private String toDescription(GetOnBoardJob.Attributes attributes) {

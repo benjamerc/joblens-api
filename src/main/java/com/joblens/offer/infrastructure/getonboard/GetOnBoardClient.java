@@ -22,7 +22,8 @@ import java.util.Optional;
 public class GetOnBoardClient {
 
     private static final String SEARCH_JOBS_PATH = "/search/jobs";
-    private static final List<String> EXPANSIONS = List.of("company", "tags", "seniority");
+    private static final List<String> EXPANSIONS = List.of("company", "tags", "seniority", "location_tenants",
+            "location_regions");
 
     private final RestClient restClient;
     private final GetOnBoardProperties properties;

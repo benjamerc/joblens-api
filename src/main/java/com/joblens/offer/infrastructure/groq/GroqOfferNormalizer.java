@@ -35,7 +35,7 @@ public class GroqOfferNormalizer implements OfferNormalizer {
 
             location:
             - Work mode ONSITE or HYBRID: "City, Country". Include the city only if the text states it; otherwise just the country. Example: "Santiago, Chile" or "Chile".
-            - Work mode REMOTE: "Remoto - " plus the country or region restriction, only if one is stated. A restriction counts as stated when it appears in the title or the description. Examples: "LATAM" in the title -> "Remoto - Latinoamérica"; "trabajo remoto en Colombia y Perú" -> "Remoto - Colombia y Perú"; "remotamente desde Colombia" -> "Remoto - Colombia". If no restriction is stated: null. Never infer a restriction from the company name, the technologies or the language of the text.
+            - Work mode REMOTE: the country or region restriction, only if one is stated. A restriction counts as stated when it appears in the hints (Countries or Regions), the title or the description. Write the countries and regions in Spanish. Examples: hint Countries "Chile, Peru" -> "Chile y Perú"; hint Regions "South America, Central America" -> "Sudamérica y Centroamérica"; "LATAM" in the title -> "Latinoamérica"; "trabajo remoto en Colombia y Perú" -> "Colombia y Perú"; "remotamente desde Colombia" -> "Colombia". If no restriction is stated in the hints, the title or the description: null. Never infer a restriction from the company name, the technologies or the language of the text.
             - If the location is unknown: null.
             - At most 255 characters.
             """;
@@ -44,6 +44,7 @@ public class GroqOfferNormalizer implements OfferNormalizer {
             Hints:
             - Seniority: %s
             - Countries: %s
+            - Regions: %s
 
             <offer>
             Title: %s
@@ -93,7 +94,7 @@ public class GroqOfferNormalizer implements OfferNormalizer {
 
     private String userPrompt(Offer offer, NormalizationHints hints) {
         return USER_PROMPT_TEMPLATE.formatted(orNone(hints.seniority()), orNone(String.join(", ", hints.countries())),
-                orNone(offer.getTitle()), orNone(offer.getWorkMode()), orNone(offer.getTechnologies()),
+                orNone(String.join(", ", hints.regions())), orNone(offer.getTitle()), orNone(offer.getWorkMode()), orNone(offer.getTechnologies()),
                 orNone(capped(offer.getDescription())));
     }
 
