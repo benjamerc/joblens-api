@@ -82,7 +82,8 @@
  *   <li>description = {@code description}, {@code functions} and {@code desirable}, in that order, each one
  *       cleaned; empty parts are skipped and the rest are joined with one blank line, with no labels.
  *       {@code projects} and {@code benefits} are left out.</li>
- *   <li>experience and location are left null: a later step fills them from the offer text.
+ *   <li>experience and location are left null: a later step fills each one only when the offer text states
+ *       it; otherwise it stays null.
  *       {@link GetOnBoardJobMapper#toNormalizationHints} gives that step the platform-neutral
  *       {@link com.joblens.offer.domain.normalization.NormalizationHints NormalizationHints}: the seniority name
  *       and the countries, without Get on Board's {@code "Remote"} pseudo-country (see the API contract

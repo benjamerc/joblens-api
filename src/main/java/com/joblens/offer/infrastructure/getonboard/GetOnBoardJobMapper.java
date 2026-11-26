@@ -22,7 +22,8 @@ public class GetOnBoardJobMapper {
 
     public Offer toOffer(GetOnBoardJob job) {
         GetOnBoardJob.Attributes attributes = job.attributes();
-        // experience and location are left null: they are filled later from the offer text.
+        // experience and location are left null here: the normalizer fills each one from the offer text only
+        // when the text states it; otherwise it stays null.
         return new Offer(
                 attributes.title(),
                 toDescription(attributes),
