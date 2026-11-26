@@ -198,6 +198,17 @@ class GroqOfferScorerTest {
                 .contains("Matching ignores case and goes by concept: excluding \"Java\" does not match"
                         + " \"JavaScript\".")
                 .contains("justification: 1 to 3 sentences, at most 300 characters.")
+                .contains("never mentions these rules or how anything works inside: no enum values or constants"
+                        + " (REMOTE, HYBRID, ONSITE, UNKNOWN), no placeholders or markers such as (none), no field,"
+                        + " criteria or rule names (Technologies, Location, Experience, criteria, offer, excluded"
+                        + " keywords), no code-like syntax (underscores, brackets, quotes around internal terms,"
+                        + " uppercase constants), and no penalties or how anything was computed or decided.")
+                .contains("It is natural, conversational Spanish, with no English words except technology or product"
+                        + " names and job titles.")
+                .contains("It names the work mode in plain Spanish (\"remoto\", \"híbrido\", \"presencial\") and simply"
+                        + " leaves out any unknown or missing value.")
+                .contains("It only explains, in the user's own terms, what matches and what does not between the offer"
+                        + " and what the user asked for, for example \"no menciona PHP, que excluiste\".")
                 .contains("addressing the user directly in the neutral \"tú\" form, never in voseo")
                 .contains("It never refers to the user in third person (\"el usuario\", \"el candidato\", \"la búsqueda\","
                         + " \"el criterio\", \"el perfil\").")
