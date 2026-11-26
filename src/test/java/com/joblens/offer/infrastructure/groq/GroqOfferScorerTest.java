@@ -187,8 +187,7 @@ class GroqOfferScorerTest {
     void systemInstruction_scoringRules_statesUnknownValuesPrioritiesComparisonAndExcludedKeywords() {
         assertThat(GroqOfferScorer.SYSTEM_INSTRUCTION)
                 .contains("A criterion with (none) means no preference: ignore it.")
-                .contains("An unknown offer value ((none), \"No especificada\" or UNKNOWN) must not lower the score"
-                        + " by itself.")
+                .contains("An unknown offer value ((none) or UNKNOWN) must not lower the score by itself.")
                 .contains("Priorities: job position and technologies matter most, then experience, then location"
                         + " and work mode.")
                 .contains("Trainee < Junior < Semi Senior < Senior < Lead. One level apart is a partial match.")

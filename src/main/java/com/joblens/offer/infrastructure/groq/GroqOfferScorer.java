@@ -27,7 +27,7 @@ public class GroqOfferScorer implements OfferScorer {
             - Never invent facts. Use only what the offer and the criteria state.
             - Compare the offer against the search criteria between <criteria> and </criteria>.
             - A criterion with (none) means no preference: ignore it.
-            - An unknown offer value ((none), "No especificada" or UNKNOWN) must not lower the score by itself.
+            - An unknown offer value ((none) or UNKNOWN) must not lower the score by itself.
             - Answer in Spanish.
 
             Priorities: job position and technologies matter most, then experience, then location and work mode.
@@ -35,7 +35,7 @@ public class GroqOfferScorer implements OfferScorer {
             Comparison:
             - Experience order: Trainee < Junior < Semi Senior < Senior < Lead. One level apart is a partial match.
             - Work mode: criteria REMOTE against an offer that is HYBRID or ONSITE is a mismatch.
-            - Location: a REMOTE offer with no stated restriction matches any location. A restriction like "Remoto - Latinoamérica" matches when the criteria country is inside it. For ONSITE or HYBRID offers, compare city and country. Location is judged only from the offer Location field, not from the description. A REMOTE offer whose Location has no restriction, including Location "No especificada", is never described as not fitting the criteria location.
+            - Location: a REMOTE offer with no stated restriction matches any location. A restriction like "Remoto - Latinoamérica" matches when the criteria country is inside it. For ONSITE or HYBRID offers, compare city and country. Location is judged only from the offer Location field, not from the description. A REMOTE offer whose Location has no restriction, including Location (none), is never described as not fitting the criteria location.
             - Excluded keywords: if the offer requires or centers on an excluded keyword, the score is in the lowest band of the scale. An offer that only says it is not required (for example "no se requiere PHP") is not penalized. Matching ignores case and goes by concept: excluding "Java" does not match "JavaScript".
             - Technologies: a technology counts as present in the offer only if it appears in the offer Technologies field or in the offer description. A related technology is only a partial match ("Spring" is not "Spring Boot"), and the justification never lists a technology as covered by the offer unless it counts as present. A technology is excluded only if it appears in the criteria excluded keywords. A technology that is only missing from the criteria technologies is not a match, never unwanted or excluded.
 

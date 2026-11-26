@@ -34,10 +34,10 @@ public class Offer {
     @Column(name = "technologies", nullable = false, columnDefinition = "TEXT")
     private String technologies;
 
-    @Column(name = "experience", nullable = false, length = 100)
+    @Column(name = "experience", length = 100)
     private String experience;
 
-    @Column(name = "location", nullable = false, length = 255)
+    @Column(name = "location", length = 255)
     private String location;
 
     @Enumerated(EnumType.STRING)

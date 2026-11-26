@@ -6,6 +6,8 @@ import com.joblens.offer.domain.exception.LlmClientException;
 import com.joblens.offer.domain.normalization.NormalizationHints;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.json.JsonMapper;
@@ -15,6 +17,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -60,6 +63,28 @@ class GroqOfferNormalizerTest {
         assertThat(offer.getLocation()).isEqualTo(location);
     }
 
+    static Stream<Arguments> nullAnswers() {
+        return Stream.of(
+                Arguments.of("{\"experience\": null, \"location\": null}", null, null),
+                Arguments.of("{\"experience\": null, \"location\": \"Chile\"}", null, "Chile"),
+                Arguments.of("{\"experience\": \"Semi Senior\", \"location\": null}", "Semi Senior", null));
+    }
+
+    @ParameterizedTest
+    @MethodSource("nullAnswers")
+    void normalize_nullValue_completesOfferWithNull(String json, String expectedExperience, String expectedLocation) {
+        // Starts with values, so a null in the result shows the answer was written, not skipped.
+        Offer offer = new Offer("Desarrollador Java", "Buscamos un desarrollador Java.",
+                "https://www.getonbrd.com/jobs/java", "Java", "Junior", "Perú", WorkMode.REMOTE, "Get on Board",
+                "SONDA", Instant.parse("2026-11-06T19:29:36Z"));
+        answer(json);
+
+        normalizer.normalize(offer, HINTS);
+
+        assertThat(offer.getExperience()).isEqualTo(expectedExperience);
+        assertThat(offer.getLocation()).isEqualTo(expectedLocation);
+    }
+
     // request
 
     @Test
@@ -72,8 +97,8 @@ class GroqOfferNormalizerTest {
                 anyString(), eq(Map.of(
                         "type", "object",
                         "properties", Map.of(
-                                "experience", Map.of("type", "string"),
-                                "location", Map.of("type", "string")),
+                                "experience", Map.of("type", List.of("string", "null")),
+                                "location", Map.of("type", List.of("string", "null"))),
                         "required", List.of("experience", "location"),
                         "additionalProperties", false)));
     }
@@ -102,7 +127,7 @@ class GroqOfferNormalizerTest {
 
     @Test
     void normalize_hintsWithoutSeniorityOrCountries_sendsNone() {
-        answer("{\"experience\": \"No especificada\", \"location\": \"No especificada\"}");
+        answer("{\"experience\": null, \"location\": null}");
 
         normalizer.normalize(offer(), new NormalizationHints(null, null));
 
@@ -111,7 +136,7 @@ class GroqOfferNormalizerTest {
 
     @Test
     void normalize_blankOfferFieldsAndHints_sendsNone() {
-        answer("{\"experience\": \"No especificada\", \"location\": \"No especificada\"}");
+        answer("{\"experience\": null, \"location\": null}");
         Offer offer = new Offer("Desarrollador Java", "   ", "https://www.getonbrd.com/jobs/java", "", null, null,
                 WorkMode.HYBRID, "Get on Board", "SONDA", Instant.parse("2026-11-06T19:29:36Z"));
 
@@ -163,7 +188,7 @@ class GroqOfferNormalizerTest {
     @ValueSource(strings = {
             "{\"location\": \"Chile\"}",
             "{\"experience\": \"Semi Senior\"}",
-            "{\"experience\": null, \"location\": \"Chile\"}"
+            "{\"experience\": null}"
     })
     void normalize_missingField_throwsAndLeavesOfferUnchanged(String json) {
         assertThrowsAndLeavesOfferUnchanged(json);
@@ -172,7 +197,9 @@ class GroqOfferNormalizerTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "{\"experience\": \"\", \"location\": \"Chile\"}",
-            "{\"experience\": \"Semi Senior\", \"location\": \"   \"}"
+            "{\"experience\": \"Semi Senior\", \"location\": \"   \"}",
+            "{\"experience\": \"   \", \"location\": null}",
+            "{\"experience\": null, \"location\": \"\"}"
     })
     void normalize_blankValue_throwsAndLeavesOfferUnchanged(String json) {
         assertThrowsAndLeavesOfferUnchanged(json);
