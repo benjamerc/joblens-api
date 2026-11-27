@@ -3,8 +3,11 @@ package com.joblens.offer.web.controller;
 import com.joblens.authentication.api.AccessTokenAuthenticator;
 import com.joblens.infrastructure.web.PageResponse;
 import com.joblens.offer.domain.entity.WorkMode;
+import com.joblens.offer.domain.exception.EvaluationAlreadyExistsException;
+import com.joblens.offer.domain.exception.EvaluationUnavailableException;
 import com.joblens.offer.domain.exception.OfferNotFoundException;
 import com.joblens.offer.domain.exception.SearchProcessForOfferNotFoundException;
+import com.joblens.offer.domain.exception.SearchProcessWithoutConfigurationException;
 import com.joblens.offer.domain.service.OfferService;
 import com.joblens.offer.domain.service.OfferSort;
 import com.joblens.offer.web.dto.response.OfferDetailResponse;
@@ -39,7 +42,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(OfferController.class)
@@ -51,6 +56,7 @@ class OfferControllerTest {
     private static final UUID CONFIGURATION_ID = UUID.fromString("5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a");
     private static final String OFFERS_PATH = "/search-processes/" + SEARCH_PROCESS_ID + "/offers";
     private static final String OFFER_PATH = OFFERS_PATH + "/" + OFFER_ID;
+    private static final String EVALUATIONS_PATH = OFFER_PATH + "/evaluations";
     private static final OfferSort DEFAULT_SORT = new OfferSort(OfferSort.Field.RECEIVED_AT, Sort.Direction.DESC);
 
     @Autowired
@@ -394,6 +400,90 @@ class OfferControllerTest {
     @Test
     void get_missingToken_returns401AccessTokenInvalid() throws Exception {
         expectUnauthorized(mockMvc.perform(get(OFFER_PATH)), OFFER_PATH);
+
+        verifyNoInteractions(offerService);
+    }
+
+    // evaluate
+
+    // STRICT comparison also fails on extra fields, so internal ids must be absent from the evaluation.
+    @Test
+    void evaluate_ownProcessAndOffer_returns201WithNewEvaluation() throws Exception {
+        when(offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_ID, OFFER_ID)).thenReturn(
+                new OfferEvaluationResponse(CONFIGURATION_ID, "Java Madrid", new BigDecimal("88"),
+                        "Encaja con Java y Spring Boot", Instant.parse("2026-02-01T09:00:00Z")));
+
+        mockMvc.perform(authenticated(post(EVALUATIONS_PATH)))
+                .andExpect(status().isCreated())
+                .andExpect(header().doesNotExist("Location"))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(content().json("""
+                        {"configurationPublicId": "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a",
+                         "configurationName": "Java Madrid", "score": 88,
+                         "justification": "Encaja con Java y Spring Boot",
+                         "evaluatedAt": "2026-02-01T09:00:00Z"}
+                        """, JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void evaluate_invalidOfferPublicId_returns400InvalidRequestParameter() throws Exception {
+        String path = OFFERS_PATH + "/not-a-uuid/evaluations";
+
+        expectError(mockMvc.perform(authenticated(post(path))), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", path);
+
+        verifyNoInteractions(offerService);
+    }
+
+    @Test
+    void evaluate_processNotFound_returns404SearchProcessNotFound() throws Exception {
+        when(offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_ID, OFFER_ID))
+                .thenThrow(new SearchProcessForOfferNotFoundException());
+
+        expectError(mockMvc.perform(authenticated(post(EVALUATIONS_PATH))), 404,
+                "SEARCH_PROCESS_NOT_FOUND", "Search process not found", EVALUATIONS_PATH);
+    }
+
+    @Test
+    void evaluate_offerNotFound_returns404OfferNotFound() throws Exception {
+        when(offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_ID, OFFER_ID))
+                .thenThrow(new OfferNotFoundException());
+
+        expectError(mockMvc.perform(authenticated(post(EVALUATIONS_PATH))), 404,
+                "OFFER_NOT_FOUND", "Offer not found", EVALUATIONS_PATH);
+    }
+
+    @Test
+    void evaluate_processWithoutConfiguration_returns409SearchProcessWithoutConfiguration() throws Exception {
+        when(offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_ID, OFFER_ID))
+                .thenThrow(new SearchProcessWithoutConfigurationException());
+
+        expectError(mockMvc.perform(authenticated(post(EVALUATIONS_PATH))), 409,
+                "SEARCH_PROCESS_WITHOUT_CONFIGURATION", "The search process has no configuration", EVALUATIONS_PATH);
+    }
+
+    @Test
+    void evaluate_evaluationAlreadyExists_returns409EvaluationAlreadyExists() throws Exception {
+        when(offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_ID, OFFER_ID))
+                .thenThrow(new EvaluationAlreadyExistsException());
+
+        expectError(mockMvc.perform(authenticated(post(EVALUATIONS_PATH))), 409, "EVALUATION_ALREADY_EXISTS",
+                "The offer is already evaluated with the current configuration of the search process",
+                EVALUATIONS_PATH);
+    }
+
+    @Test
+    void evaluate_evaluationUnavailable_returns503EvaluationUnavailable() throws Exception {
+        when(offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_ID, OFFER_ID))
+                .thenThrow(new EvaluationUnavailableException());
+
+        expectError(mockMvc.perform(authenticated(post(EVALUATIONS_PATH))), 503, "EVALUATION_UNAVAILABLE",
+                "The offer could not be evaluated right now. Please try again later", EVALUATIONS_PATH);
+    }
+
+    @Test
+    void evaluate_missingToken_returns401AccessTokenInvalid() throws Exception {
+        expectUnauthorized(mockMvc.perform(post(EVALUATIONS_PATH)), EVALUATIONS_PATH);
 
         verifyNoInteractions(offerService);
     }

@@ -2,25 +2,36 @@ package com.joblens.offer.domain.service;
 
 import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.configuration.api.ConfigurationApi;
+import com.joblens.configuration.api.ConfigurationCriteria;
 import com.joblens.configuration.api.ConfigurationReference;
+import com.joblens.configuration.api.ConfigurationWorkMode;
 import com.joblens.infrastructure.web.PageResponse;
 import com.joblens.offer.domain.entity.Offer;
 import com.joblens.offer.domain.entity.SearchProcessOffer;
 import com.joblens.offer.domain.entity.WorkMode;
+import com.joblens.offer.domain.exception.EvaluationAlreadyExistsException;
+import com.joblens.offer.domain.exception.EvaluationUnavailableException;
+import com.joblens.offer.domain.exception.LlmClientException;
 import com.joblens.offer.domain.exception.OfferNotFoundException;
 import com.joblens.offer.domain.exception.SearchProcessForOfferNotFoundException;
+import com.joblens.offer.domain.exception.SearchProcessWithoutConfigurationException;
 import com.joblens.offer.domain.repository.SearchProcessOfferRepository;
 import com.joblens.offer.domain.repository.SearchProcessOfferRow;
+import com.joblens.offer.domain.scoring.OfferScore;
+import com.joblens.offer.domain.scoring.OfferScorer;
+import com.joblens.offer.domain.scoring.ScoringCriteria;
 import com.joblens.offer.web.dto.response.OfferDetailResponse;
 import com.joblens.offer.web.dto.response.OfferEvaluationResponse;
 import com.joblens.offer.web.dto.response.OfferSummaryResponse;
 import com.joblens.searchprocess.api.SearchProcessApi;
+import com.joblens.searchprocess.api.SearchProcessCurrentState;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -29,11 +40,13 @@ import org.springframework.data.domain.Sort;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -42,6 +55,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -66,6 +80,12 @@ class OfferServiceTest {
     private static final ConfigurationReference KOTLIN_CONFIGURATION =
             new ConfigurationReference(4L, UUID.randomUUID(), "Kotlin Madrid");
     private static final OfferSort DEFAULT_SORT = new OfferSort(OfferSort.Field.RECEIVED_AT, Sort.Direction.DESC);
+    private static final UUID OFFER_PUBLIC_ID = UUID.randomUUID();
+    private static final Instant EVALUATED_AT = Instant.parse("2026-02-01T09:00:00Z");
+    private static final ConfigurationCriteria CRITERIA = new ConfigurationCriteria("Java developer", "Backend roles",
+            TECHNOLOGIES, "PHP", EXPERIENCE, LOCATION, ConfigurationWorkMode.REMOTE);
+    private static final ScoringCriteria SCORING_CRITERIA = new ScoringCriteria("Java developer", "Backend roles",
+            TECHNOLOGIES, "PHP", EXPERIENCE, LOCATION, WorkMode.REMOTE);
     private static final int PAGE = 0;
     private static final int SIZE = 20;
     private static final Pageable DEFAULT_PAGEABLE = PageRequest.of(PAGE, SIZE, DEFAULT_SORT.toSort());
@@ -79,12 +99,15 @@ class OfferServiceTest {
     @Mock
     private ConfigurationApi configurationApi;
 
+    @Mock
+    private OfferScorer offerScorer;
+
     private OfferService offerService;
 
     @BeforeEach
     void setUp() {
         offerService = new OfferService(searchProcessOfferRepository, searchProcessApi, configurationApi,
-                new OfferMapperImpl());
+                new OfferMapperImpl(), new OfferEvaluator(offerScorer, searchProcessOfferRepository));
     }
 
     // list
@@ -429,6 +452,203 @@ class OfferServiceTest {
         assertThatThrownBy(() -> offerService.get(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, UUID.randomUUID()))
                 .isInstanceOf(SearchProcessForOfferNotFoundException.class);
         verifyNoInteractions(searchProcessOfferRepository);
+    }
+
+    // evaluate
+
+    // Strict stubs fail if the scorer gets another offer or criteria, so the stub also checks what is scored.
+    @Test
+    void evaluate_offerEvaluatedWithOtherConfiguration_savesNewEvaluationWithCurrentConfigurationAndReturnsIt() {
+        givenOwnProcess();
+        givenCurrentConfiguration(true, JAVA_CONFIGURATION.id());
+        SearchProcessOfferRow evaluated = evaluatedOffer(KOTLIN_CONFIGURATION.id());
+        givenEvaluations(evaluated);
+        givenCurrentCriteria();
+        when(offerScorer.score(evaluated.offer(), SCORING_CRITERIA)).thenReturn(new OfferScore(88, "Encaja con Java."));
+        givenSaveSetsCreatedAt();
+
+        OfferEvaluationResponse response = offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID,
+                evaluated.offer().getPublicId());
+
+        SearchProcessOffer saved = captureSavedEvaluation();
+        assertThat(saved.getId().getSearchProcessId()).isEqualTo(SEARCH_PROCESS_ID);
+        assertThat(saved.getId().getOfferId()).isEqualTo(OFFER_ID);
+        assertThat(saved.getId().getConfigurationId()).isEqualTo(JAVA_CONFIGURATION.id());
+        assertThat(saved.getScore()).isEqualTo(BigDecimal.valueOf(88));
+        assertThat(saved.getJustification()).isEqualTo("Encaja con Java.");
+        assertThat(saved.isUnread()).isTrue();
+        assertThat(response).isEqualTo(new OfferEvaluationResponse(JAVA_CONFIGURATION.publicId(), "Java Madrid",
+                BigDecimal.valueOf(88), "Encaja con Java.", EVALUATED_AT));
+    }
+
+    @Test
+    void evaluate_pausedProcess_savesNewEvaluation() {
+        givenOwnProcess();
+        givenCurrentConfiguration(false, JAVA_CONFIGURATION.id());
+        SearchProcessOfferRow evaluated = evaluatedOffer(KOTLIN_CONFIGURATION.id());
+        givenEvaluations(evaluated);
+        givenCurrentCriteria();
+        when(offerScorer.score(evaluated.offer(), SCORING_CRITERIA)).thenReturn(new OfferScore(88, "Encaja con Java."));
+        givenSaveSetsCreatedAt();
+
+        offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, evaluated.offer().getPublicId());
+
+        assertThat(captureSavedEvaluation().getId().getConfigurationId()).isEqualTo(JAVA_CONFIGURATION.id());
+    }
+
+    // The matching evaluation is not the newest one, so the check must look at every evaluation of the offer.
+    @Test
+    void evaluate_offerAlreadyEvaluatedWithCurrentConfiguration_throwsEvaluationAlreadyExistsWithoutScoring() {
+        givenOwnProcess();
+        givenCurrentConfiguration(true, JAVA_CONFIGURATION.id());
+        Offer offer = offerWithId();
+        givenEvaluations(row(offer, OFFER_ID, KOTLIN_CONFIGURATION.id(), new BigDecimal("70.00"), RECEIVED_AT),
+                row(offer, OFFER_ID, JAVA_CONFIGURATION.id(), new BigDecimal("90.00"),
+                        Instant.parse("2026-01-10T08:00:00Z")));
+
+        assertThatThrownBy(() -> offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID,
+                offer.getPublicId()))
+                .isInstanceOf(EvaluationAlreadyExistsException.class);
+        verifyNoInteractions(offerScorer);
+        verify(searchProcessOfferRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void evaluate_llmCallFails_throwsEvaluationUnavailableAndSavesNothing() {
+        givenOwnProcess();
+        givenCurrentConfiguration(true, JAVA_CONFIGURATION.id());
+        SearchProcessOfferRow evaluated = evaluatedOffer(KOTLIN_CONFIGURATION.id());
+        givenEvaluations(evaluated);
+        givenCurrentCriteria();
+        when(offerScorer.score(evaluated.offer(), SCORING_CRITERIA))
+                .thenThrow(new LlmClientException("Groq returned HTTP 503"));
+
+        assertThatThrownBy(() -> offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID,
+                evaluated.offer().getPublicId()))
+                .isInstanceOf(EvaluationUnavailableException.class);
+        verify(searchProcessOfferRepository, never()).saveAndFlush(any());
+    }
+
+    // Another request saved the same key during the LLM call. The SQLException is nested as Hibernate nests it.
+    @Test
+    void evaluate_uniqueViolationOnSave_throwsEvaluationAlreadyExistsException() {
+        givenEvaluationSaveFails(integrityViolation("23505"));
+
+        assertThatThrownBy(this::evaluateGivenOffer).isInstanceOf(EvaluationAlreadyExistsException.class);
+    }
+
+    // For example a foreign key violation when the process was deleted during the LLM call.
+    @Test
+    void evaluate_otherIntegrityViolationOnSave_rethrowsItUnchanged() {
+        DataIntegrityViolationException violation = integrityViolation("23503");
+        givenEvaluationSaveFails(violation);
+
+        assertThatThrownBy(this::evaluateGivenOffer).isSameAs(violation);
+    }
+
+    @Test
+    void evaluate_offerNotFoundForProcess_throwsOfferNotFoundException() {
+        givenOwnProcess();
+        givenCurrentConfiguration(true, JAVA_CONFIGURATION.id());
+        UUID offerPublicId = UUID.randomUUID();
+        when(searchProcessOfferRepository.findAllBySearchProcessIdAndOfferPublicIdOrderByCreatedAtDesc(
+                SEARCH_PROCESS_ID, offerPublicId))
+                .thenReturn(List.of());
+
+        assertThatThrownBy(() -> offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, offerPublicId))
+                .isInstanceOf(OfferNotFoundException.class);
+        verifyNoInteractions(offerScorer);
+    }
+
+    @Test
+    void evaluate_processWithoutConfiguration_throwsSearchProcessWithoutConfigurationException() {
+        givenOwnProcess();
+        givenCurrentConfiguration(true, null);
+
+        assertThatThrownBy(() -> offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID,
+                UUID.randomUUID()))
+                .isInstanceOf(SearchProcessWithoutConfigurationException.class);
+        verifyNoInteractions(searchProcessOfferRepository, offerScorer);
+    }
+
+    @Test
+    void evaluate_processDeletedAfterOwnershipCheck_throwsSearchProcessForOfferNotFoundException() {
+        givenOwnProcess();
+        when(searchProcessApi.findCurrentStateById(SEARCH_PROCESS_ID)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID,
+                UUID.randomUUID()))
+                .isInstanceOf(SearchProcessForOfferNotFoundException.class);
+        verifyNoInteractions(searchProcessOfferRepository, offerScorer);
+    }
+
+    // Also covers another user's process: the lookup is scoped to the authenticated user's id.
+    @Test
+    void evaluate_processNotFoundForUser_throwsSearchProcessForOfferNotFoundException() {
+        givenProcessNotFound();
+
+        assertThatThrownBy(() -> offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID,
+                UUID.randomUUID()))
+                .isInstanceOf(SearchProcessForOfferNotFoundException.class);
+        verifyNoInteractions(searchProcessOfferRepository, offerScorer);
+    }
+
+    private void givenCurrentConfiguration(boolean active, Long configurationId) {
+        when(searchProcessApi.findCurrentStateById(SEARCH_PROCESS_ID))
+                .thenReturn(Optional.of(new SearchProcessCurrentState(active, configurationId)));
+    }
+
+    private void givenCurrentCriteria() {
+        when(configurationApi.findCriteriaById(JAVA_CONFIGURATION.id())).thenReturn(Optional.of(CRITERIA));
+        when(configurationApi.findReferencesByIds(Set.of(JAVA_CONFIGURATION.id())))
+                .thenReturn(Map.of(JAVA_CONFIGURATION.id(), JAVA_CONFIGURATION));
+    }
+
+    // Sets createdAt as @CreationTimestamp does when the row is inserted.
+    private void givenSaveSetsCreatedAt() {
+        when(searchProcessOfferRepository.saveAndFlush(any(SearchProcessOffer.class))).thenAnswer(invocation -> {
+            SearchProcessOffer evaluation = invocation.getArgument(0);
+            ReflectionTestUtils.setField(evaluation, "createdAt", EVALUATED_AT);
+            return evaluation;
+        });
+    }
+
+    private void givenEvaluationSaveFails(DataIntegrityViolationException violation) {
+        givenOwnProcess();
+        givenCurrentConfiguration(true, JAVA_CONFIGURATION.id());
+        SearchProcessOfferRow evaluated = evaluatedOffer(KOTLIN_CONFIGURATION.id());
+        givenEvaluations(evaluated);
+        givenCurrentCriteria();
+        when(offerScorer.score(evaluated.offer(), SCORING_CRITERIA)).thenReturn(new OfferScore(88, "Encaja con Java."));
+        when(searchProcessOfferRepository.saveAndFlush(any(SearchProcessOffer.class))).thenThrow(violation);
+    }
+
+    private OfferEvaluationResponse evaluateGivenOffer() {
+        return offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, OFFER_PUBLIC_ID);
+    }
+
+    private static DataIntegrityViolationException integrityViolation(String sqlState) {
+        return new DataIntegrityViolationException("could not execute statement",
+                new RuntimeException("constraint violation", new SQLException("violation", sqlState)));
+    }
+
+    private SearchProcessOffer captureSavedEvaluation() {
+        ArgumentCaptor<SearchProcessOffer> captor = ArgumentCaptor.forClass(SearchProcessOffer.class);
+        verify(searchProcessOfferRepository).saveAndFlush(captor.capture());
+        return captor.getValue();
+    }
+
+    // An offer with one earlier evaluation in the process, under the given configuration.
+    private SearchProcessOfferRow evaluatedOffer(Long configurationId) {
+        return row(offerWithId(), OFFER_ID, configurationId, new BigDecimal("70.00"), RECEIVED_AT);
+    }
+
+    // The evaluator saves the evaluation with the offer's internal id, so the offer needs one.
+    private Offer offerWithId() {
+        Offer offer = newOffer("Java developer", OFFER_ID);
+        ReflectionTestUtils.setField(offer, "id", OFFER_ID);
+        ReflectionTestUtils.setField(offer, "publicId", OFFER_PUBLIC_ID);
+        return offer;
     }
 
     private void givenEvaluations(SearchProcessOfferRow... rows) {

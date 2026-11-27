@@ -35,6 +35,11 @@ public enum ErrorCode {
     SEARCH_PROCESS_NOT_FOUND(HttpStatus.NOT_FOUND, "Search process not found"),
     CONFIGURATION_NOT_FOUND(HttpStatus.NOT_FOUND, "Configuration not found"),
     OFFER_NOT_FOUND(HttpStatus.NOT_FOUND, "Offer not found"),
+    SEARCH_PROCESS_WITHOUT_CONFIGURATION(HttpStatus.CONFLICT, "The search process has no configuration"),
+    EVALUATION_ALREADY_EXISTS(HttpStatus.CONFLICT,
+            "The offer is already evaluated with the current configuration of the search process"),
+    EVALUATION_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE,
+            "The offer could not be evaluated right now. Please try again later"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error. Please try again later");
 
     private final HttpStatus status;
