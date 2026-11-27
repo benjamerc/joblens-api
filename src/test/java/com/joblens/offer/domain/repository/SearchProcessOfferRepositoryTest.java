@@ -12,12 +12,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,6 +29,7 @@ import static com.joblens.support.SqlFixtures.countWhere;
 import static com.joblens.support.SqlFixtures.persistSearchProcess;
 import static com.joblens.support.SqlFixtures.persistUser;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.data.domain.Sort.Direction.ASC;
 import static org.springframework.data.domain.Sort.Direction.DESC;
@@ -897,6 +900,100 @@ class SearchProcessOfferRepositoryTest {
         assertThat(searchProcessOfferRepository.findById(persisted.getId()).orElseThrow().isUnread()).isFalse();
     }
 
+    // saveAndFlush
+
+    // The new row gets its created_at from @CreationTimestamp, as when the offer is evaluated again.
+    @Test
+    void saveAndFlush_newEvaluationOfEvaluatedOffer_becomesUnreadLatestRowOfListing() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long olderConfigurationId = persistConfiguration(searchProcessId);
+        Long currentConfigurationId = persistConfiguration(searchProcessId);
+        Offer offer = persistOffer("Java developer");
+        persistEvaluation(searchProcessId, offer, olderConfigurationId, SCORE, Instant.parse("2025-12-01T00:00:00Z"));
+        entityManager.clear();
+
+        searchProcessOfferRepository.saveAndFlush(new SearchProcessOffer(searchProcessId, offer.getId(),
+                currentConfigurationId, new BigDecimal("90.00"), "Encaja con Java"));
+        entityManager.clear();
+
+        assertThat(searchProcessOfferRepository.findLatestBySearchProcessId(searchProcessId, null, ALL_ROWS))
+                .extracting(row -> row.searchProcessOffer().getId().getConfigurationId(),
+                        row -> row.searchProcessOffer().getScore(), row -> row.searchProcessOffer().isUnread())
+                .containsExactly(tuple(currentConfigurationId, new BigDecimal("90.00"), true));
+    }
+
+    // clear() leaves the persistence context empty, as in a new request, so the insert reaches the database.
+    @Test
+    void saveAndFlush_existingKey_throwsDataIntegrityViolationWithUniqueViolationSqlState() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long configurationId = persistConfiguration(searchProcessId);
+        Offer offer = persistOffer("Java developer");
+        persistSearchProcessOffer(searchProcessId, offer.getId(), configurationId, SCORE);
+        entityManager.clear();
+
+        assertThatThrownBy(() -> searchProcessOfferRepository.saveAndFlush(new SearchProcessOffer(searchProcessId,
+                offer.getId(), configurationId, new BigDecimal("90.00"), "Encaja con Java")))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .satisfies(e -> assertThat(sqlStates(e)).contains("23505"));
+    }
+
+    // A loaded row is not new, so saving it again (detached, as in a later request) updates it instead of inserting.
+    @Test
+    void saveAndFlush_detachedLoadedEvaluation_updatesExistingRow() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long configurationId = persistConfiguration(searchProcessId);
+        Offer offer = persistOffer("Java developer");
+        SearchProcessOffer persisted = persistSearchProcessOffer(searchProcessId, offer.getId(), configurationId,
+                SCORE);
+        entityManager.clear();
+        SearchProcessOffer loaded = searchProcessOfferRepository.findById(persisted.getId()).orElseThrow();
+        entityManager.clear();
+        loaded.markAsRead();
+
+        searchProcessOfferRepository.saveAndFlush(loaded);
+        entityManager.clear();
+
+        assertThat(searchProcessOfferRepository.findById(persisted.getId()).orElseThrow().isUnread()).isFalse();
+        assertThat(countRowsInDatabase(searchProcessId)).isEqualTo(1);
+    }
+
+    // After the insert the instance is not new either, so saving it again updates the row.
+    @Test
+    void saveAndFlush_detachedSavedEvaluation_updatesExistingRow() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long configurationId = persistConfiguration(searchProcessId);
+        Offer offer = persistOffer("Java developer");
+        SearchProcessOffer saved = searchProcessOfferRepository.saveAndFlush(
+                new SearchProcessOffer(searchProcessId, offer.getId(), configurationId, SCORE, "Encaja con Java"));
+        entityManager.clear();
+        saved.markAsRead();
+
+        searchProcessOfferRepository.saveAndFlush(saved);
+        entityManager.clear();
+
+        assertThat(searchProcessOfferRepository.findById(saved.getId()).orElseThrow().isUnread()).isFalse();
+        assertThat(countRowsInDatabase(searchProcessId)).isEqualTo(1);
+    }
+
+    @Test
+    void saveAndFlush_unknownSearchProcess_throwsDataIntegrityViolationWithoutUniqueViolationSqlState() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long searchProcessId = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long configurationId = persistConfiguration(searchProcessId);
+        Offer offer = persistOffer("Java developer");
+        entityManager.clear();
+        Long deletedSearchProcessId = searchProcessId + 1000;
+
+        assertThatThrownBy(() -> searchProcessOfferRepository.saveAndFlush(new SearchProcessOffer(
+                deletedSearchProcessId, offer.getId(), configurationId, SCORE, "Encaja con Java")))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .satisfies(e -> assertThat(sqlStates(e)).contains("23503").doesNotContain("23505"));
+    }
+
     // deleteAllBySearchProcessIds
 
     @Test
@@ -955,6 +1052,16 @@ class SearchProcessOfferRepositoryTest {
 
         assertThat(countWhere(entityManager, "offer", "id", javaOffer.getId())).isEqualTo(1);
         assertThat(countWhere(entityManager, "offer", "id", reactOffer.getId())).isEqualTo(1);
+    }
+
+    private static List<String> sqlStates(Throwable exception) {
+        List<String> states = new ArrayList<>();
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sqlException) {
+                states.add(sqlException.getSQLState());
+            }
+        }
+        return states;
     }
 
     private long countRowsInDatabase(Long searchProcessId) {

@@ -5,6 +5,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
+import org.springframework.data.domain.Persistable;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -25,7 +26,7 @@ import java.time.Instant;
 @Table(name = "search_process_offer")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class SearchProcessOffer {
+public class SearchProcessOffer implements Persistable<SearchProcessOfferId> {
 
     @EmbeddedId
     private SearchProcessOfferId id;
@@ -43,6 +44,10 @@ public class SearchProcessOffer {
     @Column(name = "is_unread", nullable = false)
     private boolean unread = true;
 
+    // The id is assigned, so without this save() would merge a new row over an existing one with the same key.
+    @Transient
+    private boolean isNew = true;
+
     public SearchProcessOffer(Long searchProcessId, Long offerId, Long configurationId, BigDecimal score,
                               String justification) {
         this.id = new SearchProcessOfferId(searchProcessId, offerId, configurationId);
@@ -52,5 +57,16 @@ public class SearchProcessOffer {
 
     public void markAsRead() {
         this.unread = false;
+    }
+
+    @Override
+    public boolean isNew() {
+        return isNew;
+    }
+
+    @PostLoad
+    @PostPersist
+    void markNotNew() {
+        this.isNew = false;
     }
 }
