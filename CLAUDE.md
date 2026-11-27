@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-JobLens is a Spring Boot 4.1 REST backend (Java 21, Maven) that stores its data in PostgreSQL. Users create job-search processes with search configurations. Job offers are collected and scored against each configuration. On request, a user can also get an AI analysis of an offer based on the process's active configuration and, if the process has a CV associated, the CV as well. The project is in an early stage: the full database schema exists, and the `authentication`, `cv`, `searchprocess` and `configuration` modules are implemented and tested. `offer` is in progress. It has a Get on Board client plus two domain ports, `OfferNormalizer` (completes experience and location) and `OfferScorer` (scores an offer against a configuration), both implemented with Groq. `GetOnBoardIngestionService` ties them together for one search process: it fetches offers, normalizes the new ones, scores those the process has not evaluated yet and saves each evaluation in `search_process_offer`. It runs in the background when a process gets its first configuration, and every few hours for all active processes. Re-scoring an offer under a new configuration is not implemented yet; it will only happen when the user asks, never automatically. `evaluation` and `analysis` are still pending.
+JobLens is a Spring Boot 4.1 REST backend (Java 21, Maven) that stores its data in PostgreSQL. Users create job-search processes with search configurations. Job offers are collected and scored against each configuration. On request, a user can also get an AI analysis of an offer based on the process's active configuration and, if the process has a CV associated, the CV as well. The project is in an early stage: the full database schema exists, and the `authentication`, `cv`, `searchprocess` and `configuration` modules are implemented and tested. `offer` is in progress. It has a Get on Board client plus two domain ports, `OfferNormalizer` (completes experience and location) and `OfferScorer` (scores an offer against a configuration), both implemented with Groq. `GetOnBoardIngestionService` ties them together for one search process: it fetches offers, normalizes the new ones, scores those the process has not evaluated yet and saves each evaluation in `search_process_offer`. It runs in the background when a process gets its first configuration, and every few hours for all active processes. Re-scoring an offer under a new configuration is manual: `POST /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/evaluations` scores it with the process's current configuration and saves one evaluation per configuration (409 if it already exists); it only happens when the user asks, never automatically. Evaluations live in `offer`; only `analysis` is still pending.
 
 ## Commands
 
@@ -60,7 +60,7 @@ Relationships:
 
 ## Architecture
 
-- Modular monolith under `com.joblens`: `authentication`, `cv`, `searchprocess`, `configuration`, `offer`, `evaluation`, `analysis`, `infrastructure`.
+- Modular monolith under `com.joblens`: `authentication`, `cv`, `searchprocess`, `configuration`, `offer`, `analysis`, `infrastructure`.
 - Each domain module has `api` / `domain` / `infrastructure` / `web` packages.
 - A module never imports another module's entities or repositories, only its `api`.
 - `searchprocess` publishes `SearchProcessActivated` (in its `api`) when a process gets its first configuration; `offer` listens to it to start ingestion.
