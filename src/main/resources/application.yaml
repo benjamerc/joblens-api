@@ -60,3 +60,6 @@ app:
       api-key: ${GROQ_API_KEY:}
       reasoning-effort: low
       request-timeout: 30s
+      max-attempts: 3
+      retry-delays: 2s, 4s
+      max-retry-delay: 30s

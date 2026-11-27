@@ -18,6 +18,7 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -109,6 +110,6 @@ class GroqConfigTest {
     private GroqProperties properties(Duration requestTimeout) {
         URI baseUrl = URI.create("http://localhost:" + server.getAddress().getPort() + "/openai/v1");
         return new GroqProperties(baseUrl, "openai/gpt-oss-120b", "openai/gpt-oss-20b", "test-api-key", "low",
-                requestTimeout);
+                requestTimeout, 3, List.of(Duration.ZERO, Duration.ZERO), Duration.ofSeconds(30));
     }
 }

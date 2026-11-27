@@ -29,7 +29,8 @@ import static org.mockito.Mockito.when;
 class GroqOfferScorerTest {
 
     private static final GroqProperties PROPERTIES = new GroqProperties(URI.create("https://api.groq.com/openai/v1"),
-            "openai/gpt-oss-120b", "openai/gpt-oss-20b", "test-api-key", "low", Duration.ofSeconds(30));
+            "openai/gpt-oss-120b", "openai/gpt-oss-20b", "test-api-key", "low", Duration.ofSeconds(30), 3,
+            List.of(Duration.ZERO, Duration.ZERO), Duration.ofSeconds(30));
     private static final ScoringCriteria CRITERIA = new ScoringCriteria("Desarrollador Java",
             "Backend con microservicios", "Java, Spring Boot", "PHP", "Semi Senior", "Santiago, Chile",
             WorkMode.HYBRID);

@@ -33,7 +33,8 @@ class GroqOfferNormalizerTest {
     private static final NormalizationHints HINTS = new NormalizationHints("Semi Senior", List.of("Chile"), List.of());
 
     private static final GroqProperties PROPERTIES = new GroqProperties(URI.create("https://api.groq.com/openai/v1"),
-            "openai/gpt-oss-120b", "openai/gpt-oss-20b", "test-api-key", "low", Duration.ofSeconds(30));
+            "openai/gpt-oss-120b", "openai/gpt-oss-20b", "test-api-key", "low", Duration.ofSeconds(30), 3,
+            List.of(Duration.ZERO, Duration.ZERO), Duration.ofSeconds(30));
 
     private final GroqClient groqClient = mock(GroqClient.class);
     private final GroqOfferNormalizer normalizer =

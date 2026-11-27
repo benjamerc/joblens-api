@@ -5,8 +5,8 @@
  *
  * <ul>
  *   <li>{@link GroqClient} sends one request to Groq's OpenAI-compatible chat completions API (system instruction,
- *       user prompt, strict JSON schema, reasoning effort) and returns the JSON content of the answer. No retries;
- *       any failure is thrown as {@link com.joblens.offer.domain.exception.LlmClientException LlmClientException}.
+ *       user prompt, strict JSON schema, reasoning effort) and returns the JSON content of the answer. It retries
+ *       only on HTTP 429 (see Errors); any failure is thrown as {@link com.joblens.offer.domain.exception.LlmClientException LlmClientException}.
  *       </li>
  *   <li>{@link GroqOfferNormalizer} completes the experience and location of an offer with {@code model}.</li>
  *   <li>{@link GroqOfferScorer} scores an offer from 0 to 100 against the search criteria, with a short Spanish
@@ -55,7 +55,9 @@
  *       400 (invalid syntax), 401 (missing or invalid credentials), 413 (body too large), 422 (well-formed but
  *       not processable), 429 (too many requests in a given time), 500 (server error) and 503 (server not ready,
  *       for example in maintenance). Every error, a timeout included, reaches the caller as
- *       {@code LlmClientException} with the status and the body in the message. There are no retries.</li>
+ *       {@code LlmClientException} with the status and the body in the message. Only 429 is retried, up to
+ *       {@code max-attempts} attempts in total, waiting {@code Retry-After} seconds or else the next of
+ *       {@code retry-delays}; a wait above {@code max-retry-delay} (for example a daily limit) fails at once.</li>
  *   <li>Unknown fields: the response records skip every field they do not declare, such as {@code usage} or the
  *       model's {@code reasoning}, so extra or new fields do not break the parsing.</li>
  * </ul>

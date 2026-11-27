@@ -20,10 +20,13 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.http.HttpMethod.POST;
+import static org.springframework.test.web.client.ExpectedCount.once;
+import static org.springframework.test.web.client.ExpectedCount.times;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withBadRequest;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
@@ -46,9 +49,8 @@ class GroqClientTest {
 
     private final RestClient.Builder restClientBuilder = RestClient.builder().baseUrl(BASE_URL);
     private final MockRestServiceServer server = MockRestServiceServer.bindTo(restClientBuilder).build();
-    private final GroqClient client = new GroqClient(restClientBuilder.build(), new GroqProperties(
-            URI.create(BASE_URL), "openai/gpt-oss-120b", "openai/gpt-oss-120b", API_KEY, "low",
-            Duration.ofSeconds(30)));
+    // Zero default delays, so retries do not really wait.
+    private final GroqClient client = clientWithRetryDelays(Duration.ZERO, Duration.ZERO);
 
     // request
 
@@ -124,30 +126,84 @@ class GroqClientTest {
         assertThat(content).isEqualTo(ANSWER);
     }
 
-    // errors
+    // rate limit
 
     @Test
-    void complete_tooManyRequestsWithRetryAfter_throwsLlmClientExceptionWithStatusAndRetryAfter() {
+    void complete_tooManyRequestsThenSuccess_returnsContent() {
+        server.expect(requestTo(CHAT_COMPLETIONS_URL)).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
         server.expect(requestTo(CHAT_COMPLETIONS_URL))
+                .andRespond(withSuccess(completion("stop", ANSWER), MediaType.APPLICATION_JSON));
+
+        String content = client.complete(MODEL, "system instruction", "user prompt", SCHEMA);
+
+        assertThat(content).isEqualTo(ANSWER);
+        server.verify();
+    }
+
+    @Test
+    void complete_tooManyRequestsOnEveryAttemptWithRetryAfter_throwsLlmClientExceptionAfterThreeAttempts() {
+        server.expect(times(3), requestTo(CHAT_COMPLETIONS_URL))
                 .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS)
-                        .header("retry-after", "2")
+                        .header("retry-after", "0")
                         .contentType(MediaType.APPLICATION_JSON)
                         .body("{\"error\": {\"message\": \"Rate limit reached\", \"type\": \"tokens\"}}"));
 
         assertThatThrownBy(() -> client.complete(MODEL, "system instruction", "user prompt", SCHEMA))
                 .isInstanceOf(LlmClientException.class)
                 .hasMessageContaining("429")
-                .hasMessageContaining("retry-after: 2");
+                .hasMessageContaining("retry-after: 0");
+        server.verify();
     }
 
     @Test
-    void complete_tooManyRequestsWithoutRetryAfter_throwsLlmClientExceptionWithStatus() {
-        server.expect(requestTo(CHAT_COMPLETIONS_URL)).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
+    void complete_tooManyRequestsOnEveryAttemptWithoutRetryAfter_throwsLlmClientExceptionAfterThreeAttempts() {
+        server.expect(times(3), requestTo(CHAT_COMPLETIONS_URL))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS));
 
         assertThatThrownBy(() -> client.complete(MODEL, "system instruction", "user prompt", SCHEMA))
                 .isInstanceOf(LlmClientException.class)
                 .hasMessageContaining("429")
                 .hasMessageNotContaining("retry-after");
+        server.verify();
+    }
+
+    @Test
+    void complete_retryAfterWithinMaxRetryDelay_waitsRetryAfterInsteadOfDefaultDelay() {
+        // The default delay is above the maximum, so only a Retry-After of 0 lets the call be retried.
+        GroqClient client = clientWithRetryDelays(Duration.ofSeconds(31));
+        server.expect(requestTo(CHAT_COMPLETIONS_URL))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).header("retry-after", "0"));
+        server.expect(requestTo(CHAT_COMPLETIONS_URL))
+                .andRespond(withSuccess(completion("stop", ANSWER), MediaType.APPLICATION_JSON));
+
+        String content = client.complete(MODEL, "system instruction", "user prompt", SCHEMA);
+
+        assertThat(content).isEqualTo(ANSWER);
+        server.verify();
+    }
+
+    @Test
+    void complete_retryAfterAboveMaxRetryDelay_throwsLlmClientExceptionWithoutRetrying() {
+        server.expect(once(), requestTo(CHAT_COMPLETIONS_URL))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).header("retry-after", "31"));
+
+        assertThatThrownBy(() -> client.complete(MODEL, "system instruction", "user prompt", SCHEMA))
+                .isInstanceOf(LlmClientException.class)
+                .hasMessageContaining("429")
+                .hasMessageContaining("retry-after: 31");
+        server.verify();
+    }
+
+    // errors
+
+    @Test
+    void complete_badRequest_throwsLlmClientExceptionWithoutRetrying() {
+        server.expect(once(), requestTo(CHAT_COMPLETIONS_URL)).andRespond(withBadRequest());
+
+        assertThatThrownBy(() -> client.complete(MODEL, "system instruction", "user prompt", SCHEMA))
+                .isInstanceOf(LlmClientException.class)
+                .hasMessageContaining("400");
+        server.verify();
     }
 
     @Test
@@ -163,12 +219,13 @@ class GroqClientTest {
     }
 
     @Test
-    void complete_serverError_throwsLlmClientExceptionWithStatus() {
-        server.expect(requestTo(CHAT_COMPLETIONS_URL)).andRespond(withServerError());
+    void complete_serverError_throwsLlmClientExceptionWithoutRetrying() {
+        server.expect(once(), requestTo(CHAT_COMPLETIONS_URL)).andRespond(withServerError());
 
         assertThatThrownBy(() -> client.complete(MODEL, "system instruction", "user prompt", SCHEMA))
                 .isInstanceOf(LlmClientException.class)
                 .hasMessageContaining("500");
+        server.verify();
     }
 
     @Test
@@ -236,6 +293,12 @@ class GroqClientTest {
         assertThatThrownBy(() -> client.complete(MODEL, "system instruction", "user prompt", SCHEMA))
                 .isInstanceOf(LlmClientException.class)
                 .hasMessage("Groq returned empty content");
+    }
+
+    private GroqClient clientWithRetryDelays(Duration... retryDelays) {
+        return new GroqClient(restClientBuilder.build(), new GroqProperties(
+                URI.create(BASE_URL), "openai/gpt-oss-120b", "openai/gpt-oss-120b", API_KEY, "low",
+                Duration.ofSeconds(30), 3, List.of(retryDelays), Duration.ofSeconds(30)));
     }
 
     private static String completion(String finishReason, String content) {
