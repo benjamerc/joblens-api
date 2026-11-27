@@ -15,6 +15,7 @@ import com.joblens.offer.domain.repository.SearchProcessOfferRepository;
 import com.joblens.offer.domain.scoring.OfferScore;
 import com.joblens.offer.domain.scoring.OfferScorer;
 import com.joblens.offer.domain.scoring.ScoringCriteria;
+import com.joblens.offer.domain.service.OfferEvaluator;
 import com.joblens.offer.infrastructure.getonboard.dto.GetOnBoardJob;
 import com.joblens.searchprocess.api.SearchProcessApi;
 import com.joblens.searchprocess.api.SearchProcessCurrentState;
@@ -242,7 +243,7 @@ class GetOnBoardIngestionServiceTest {
         assertThat(summary).isEqualTo(new IngestionSummary(1, 0, 1, 0));
         verifyNoInteractions(offerNormalizer, offerScorer);
         verify(offerRepository, never()).save(any());
-        verify(searchProcessOfferRepository, never()).save(any());
+        verify(searchProcessOfferRepository, never()).saveAndFlush(any());
     }
 
     // An evaluation keeps its score and configuration: a new configuration does not score the offer again.
@@ -261,7 +262,7 @@ class GetOnBoardIngestionServiceTest {
         assertThat(summary).isEqualTo(new IngestionSummary(1, 0, 1, 0));
         verifyNoInteractions(offerNormalizer, offerScorer);
         verify(offerRepository, never()).save(any());
-        verify(searchProcessOfferRepository, never()).save(any());
+        verify(searchProcessOfferRepository, never()).saveAndFlush(any());
         verify(searchProcessOfferRepository, never()).existsById(any());
     }
 
@@ -456,7 +457,7 @@ class GetOnBoardIngestionServiceTest {
         givenFetchedJobs(job("https://jobs.example.com/1"), job("https://jobs.example.com/2"));
         givenNewOffersGetIds();
         when(offerScorer.score(any(), any())).thenReturn(SCORE);
-        when(searchProcessOfferRepository.save(any(SearchProcessOffer.class)))
+        when(searchProcessOfferRepository.saveAndFlush(any(SearchProcessOffer.class)))
                 .thenThrow(new RuntimeException("database unavailable"))
                 .thenAnswer(returnsFirstArg());
 
@@ -466,7 +467,7 @@ class GetOnBoardIngestionServiceTest {
         ArgumentCaptor<Offer> saved = ArgumentCaptor.forClass(Offer.class);
         verify(offerRepository, times(2)).save(saved.capture());
         ArgumentCaptor<SearchProcessOffer> evaluations = ArgumentCaptor.forClass(SearchProcessOffer.class);
-        verify(searchProcessOfferRepository, times(2)).save(evaluations.capture());
+        verify(searchProcessOfferRepository, times(2)).saveAndFlush(evaluations.capture());
         assertThat(evaluations.getAllValues()).extracting(evaluation -> evaluation.getId().getOfferId())
                 .containsExactly(saved.getAllValues().get(0).getId(), saved.getAllValues().get(1).getId());
     }
@@ -517,7 +518,8 @@ class GetOnBoardIngestionServiceTest {
 
     private GetOnBoardIngestionService serviceWithMaxOffersPerRun(int maxOffersPerRun) {
         return new GetOnBoardIngestionService(searchProcessApi, configurationApi, getOnBoardClient,
-                new GetOnBoardSearchMapper(), jobMapper, offerNormalizer, offerScorer, offerRepository,
+                new GetOnBoardSearchMapper(), jobMapper, offerNormalizer,
+                new OfferEvaluator(offerScorer, searchProcessOfferRepository), offerRepository,
                 searchProcessOfferRepository, new IngestionProperties(maxOffersPerRun, Duration.ZERO, true,
                         Duration.ofHours(6), Duration.ofMinutes(1)));
     }
@@ -574,7 +576,7 @@ class GetOnBoardIngestionServiceTest {
 
     private SearchProcessOffer captureSavedEvaluation() {
         ArgumentCaptor<SearchProcessOffer> captor = ArgumentCaptor.forClass(SearchProcessOffer.class);
-        verify(searchProcessOfferRepository).save(captor.capture());
+        verify(searchProcessOfferRepository).saveAndFlush(captor.capture());
         return captor.getValue();
     }
 

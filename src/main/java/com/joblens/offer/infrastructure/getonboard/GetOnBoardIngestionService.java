@@ -4,15 +4,13 @@ import com.joblens.configuration.api.ConfigurationApi;
 import com.joblens.configuration.api.ConfigurationCriteria;
 import com.joblens.configuration.api.ConfigurationWorkMode;
 import com.joblens.offer.domain.entity.Offer;
-import com.joblens.offer.domain.entity.SearchProcessOffer;
 import com.joblens.offer.domain.entity.WorkMode;
 import com.joblens.offer.domain.exception.LlmClientException;
 import com.joblens.offer.domain.normalization.OfferNormalizer;
 import com.joblens.offer.domain.repository.OfferRepository;
 import com.joblens.offer.domain.repository.SearchProcessOfferRepository;
-import com.joblens.offer.domain.scoring.OfferScore;
-import com.joblens.offer.domain.scoring.OfferScorer;
 import com.joblens.offer.domain.scoring.ScoringCriteria;
+import com.joblens.offer.domain.service.OfferEvaluator;
 import com.joblens.offer.infrastructure.getonboard.dto.GetOnBoardJob;
 import com.joblens.searchprocess.api.SearchProcessApi;
 import com.joblens.searchprocess.api.SearchProcessCurrentState;
@@ -20,7 +18,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -44,7 +41,7 @@ public class GetOnBoardIngestionService {
     private final GetOnBoardSearchMapper searchMapper;
     private final GetOnBoardJobMapper jobMapper;
     private final OfferNormalizer offerNormalizer;
-    private final OfferScorer offerScorer;
+    private final OfferEvaluator offerEvaluator;
     private final OfferRepository offerRepository;
     private final SearchProcessOfferRepository searchProcessOfferRepository;
     private final IngestionProperties properties;
@@ -86,7 +83,7 @@ public class GetOnBoardIngestionService {
                     configurationId);
             return NOTHING_INGESTED;
         }
-        ScoringCriteria scoringCriteria = toScoringCriteria(criteria.get());
+        ScoringCriteria scoringCriteria = offerEvaluator.toScoringCriteria(criteria.get());
         List<GetOnBoardJob> fetched = getOnBoardClient.fetchOffers(searchMapper.toSearches(
                 criteria.get().jobPosition(), criteria.get().location(),
                 criteria.get().workMode() == ConfigurationWorkMode.REMOTE));
@@ -120,9 +117,7 @@ public class GetOnBoardIngestionService {
                 sentToLlm++;
                 try {
                     Offer storedOffer = existing.orElseGet(() -> normalizeAndSave(offer, job));
-                    OfferScore score = offerScorer.score(storedOffer, scoringCriteria);
-                    searchProcessOfferRepository.save(new SearchProcessOffer(searchProcessId, storedOffer.getId(),
-                            configurationId, BigDecimal.valueOf(score.score()), score.justification()));
+                    offerEvaluator.evaluate(searchProcessId, storedOffer, configurationId, scoringCriteria);
                     evaluated++;
                 } catch (LlmClientException e) {
                     log.warn("Offer {} not evaluated for search process {}: LLM call failed", offer.getUrl(),
@@ -159,20 +154,5 @@ public class GetOnBoardIngestionService {
             log.warn("Ingestion interrupted while waiting between offers");
             return false;
         }
-    }
-
-    private ScoringCriteria toScoringCriteria(ConfigurationCriteria criteria) {
-        return new ScoringCriteria(
-                criteria.jobPosition(),
-                criteria.description(),
-                criteria.technologies(),
-                criteria.excludedKeywords(),
-                criteria.experience(),
-                criteria.location(),
-                toWorkMode(criteria.workMode()));
-    }
-
-    private WorkMode toWorkMode(ConfigurationWorkMode workMode) {
-        return workMode == null ? null : WorkMode.valueOf(workMode.name());
     }
 }
