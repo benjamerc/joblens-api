@@ -7,6 +7,7 @@ import com.joblens.configuration.api.ConfigurationReference;
 import com.joblens.infrastructure.web.PageResponse;
 import com.joblens.offer.domain.entity.SearchProcessOffer;
 import com.joblens.offer.domain.exception.EvaluationAlreadyExistsException;
+import com.joblens.offer.domain.exception.EvaluationLimitExceededException;
 import com.joblens.offer.domain.exception.EvaluationUnavailableException;
 import com.joblens.offer.domain.exception.LlmClientException;
 import com.joblens.offer.domain.exception.OfferNotFoundException;
@@ -45,6 +46,7 @@ public class OfferService {
     private final ConfigurationApi configurationApi;
     private final OfferMapper offerMapper;
     private final OfferEvaluator offerEvaluator;
+    private final EvaluationRateLimiter evaluationRateLimiter;
 
     /**
      * Returns a page of the offers of a search process, ordered by {@code sort} over their latest
@@ -119,7 +121,8 @@ public class OfferService {
      * @throws OfferNotFoundException                      if the process has no evaluation of that offer
      * @throws EvaluationAlreadyExistsException            if the offer is already evaluated with the current
      *                                                     configuration
-     * @throws EvaluationUnavailableException              if the LLM call fails; nothing is saved
+     * @throws EvaluationLimitExceededException            if the user reached the daily limit of evaluations
+     * @throws EvaluationUnavailableException             if the LLM call fails; nothing is saved
      */
     public OfferEvaluationResponse evaluate(AuthenticatedUser authenticatedUser, UUID searchProcessPublicId,
                                             UUID offerPublicId) {
@@ -146,6 +149,8 @@ public class OfferService {
                 .orElseThrow(() -> new IllegalStateException("Configuration " + configurationId + " not found"));
         ConfigurationReference configuration = configurationApi.findReferencesByIds(Set.of(configurationId))
                 .get(configurationId);
+        // Counts even if the LLM call then fails, since the quota may already be spent.
+        evaluationRateLimiter.acquire(authenticatedUser.id());
         SearchProcessOffer evaluation;
         try {
             evaluation = offerEvaluator.evaluate(searchProcessId, rows.getFirst().offer(), configurationId,

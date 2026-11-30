@@ -63,3 +63,5 @@ app:
       max-attempts: 3
       retry-delays: 2s, 4s
       max-retry-delay: 30s
+    evaluation:
+      max-per-user-per-day: 20

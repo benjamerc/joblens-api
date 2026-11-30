@@ -40,6 +40,8 @@ public enum ErrorCode {
             "The offer is already evaluated with the current configuration of the search process"),
     EVALUATION_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE,
             "The offer could not be evaluated right now. Please try again later"),
+    EVALUATION_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS,
+            "You have reached the maximum number of offer evaluations allowed per day. Please try again later"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error. Please try again later");
 
     private final HttpStatus status;
