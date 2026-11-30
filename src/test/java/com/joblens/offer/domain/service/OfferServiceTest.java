@@ -10,6 +10,7 @@ import com.joblens.offer.domain.entity.Offer;
 import com.joblens.offer.domain.entity.SearchProcessOffer;
 import com.joblens.offer.domain.entity.WorkMode;
 import com.joblens.offer.domain.exception.EvaluationAlreadyExistsException;
+import com.joblens.offer.domain.exception.EvaluationLimitExceededException;
 import com.joblens.offer.domain.exception.EvaluationUnavailableException;
 import com.joblens.offer.domain.exception.LlmClientException;
 import com.joblens.offer.domain.exception.OfferNotFoundException;
@@ -20,6 +21,7 @@ import com.joblens.offer.domain.repository.SearchProcessOfferRow;
 import com.joblens.offer.domain.scoring.OfferScore;
 import com.joblens.offer.domain.scoring.OfferScorer;
 import com.joblens.offer.domain.scoring.ScoringCriteria;
+import com.joblens.offer.infrastructure.EvaluationLimitProperties;
 import com.joblens.offer.web.dto.response.OfferDetailResponse;
 import com.joblens.offer.web.dto.response.OfferEvaluationResponse;
 import com.joblens.offer.web.dto.response.OfferSummaryResponse;
@@ -41,7 +43,9 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -50,6 +54,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
@@ -102,12 +107,18 @@ class OfferServiceTest {
     @Mock
     private OfferScorer offerScorer;
 
+    private EvaluationRateLimiter evaluationRateLimiter;
+
     private OfferService offerService;
 
+    // A limit of one makes a single recorded attempt observable: the next acquire throws.
     @BeforeEach
     void setUp() {
+        evaluationRateLimiter = new EvaluationRateLimiter(new EvaluationLimitProperties(1),
+                Clock.fixed(EVALUATED_AT, ZoneOffset.UTC));
         offerService = new OfferService(searchProcessOfferRepository, searchProcessApi, configurationApi,
-                new OfferMapperImpl(), new OfferEvaluator(offerScorer, searchProcessOfferRepository));
+                new OfferMapperImpl(), new OfferEvaluator(offerScorer, searchProcessOfferRepository),
+                evaluationRateLimiter);
     }
 
     // list
@@ -527,6 +538,77 @@ class OfferServiceTest {
                 evaluated.offer().getPublicId()))
                 .isInstanceOf(EvaluationUnavailableException.class);
         verify(searchProcessOfferRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void evaluate_userAtEvaluationLimit_throwsEvaluationLimitExceededWithoutScoring() {
+        evaluationRateLimiter.acquire(USER_ID);
+        givenOwnProcess();
+        givenCurrentConfiguration(true, JAVA_CONFIGURATION.id());
+        SearchProcessOfferRow evaluated = evaluatedOffer(KOTLIN_CONFIGURATION.id());
+        givenEvaluations(evaluated);
+        givenCurrentCriteria();
+
+        assertThatThrownBy(() -> offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID,
+                evaluated.offer().getPublicId()))
+                .isInstanceOf(EvaluationLimitExceededException.class);
+        verifyNoInteractions(offerScorer);
+        verify(searchProcessOfferRepository, never()).saveAndFlush(any());
+    }
+
+    // The quota may already be spent when Groq fails, so the attempt counts.
+    @Test
+    void evaluate_llmCallFails_consumesEvaluationQuota() {
+        givenOwnProcess();
+        givenCurrentConfiguration(true, JAVA_CONFIGURATION.id());
+        SearchProcessOfferRow evaluated = evaluatedOffer(KOTLIN_CONFIGURATION.id());
+        givenEvaluations(evaluated);
+        givenCurrentCriteria();
+        when(offerScorer.score(evaluated.offer(), SCORING_CRITERIA))
+                .thenThrow(new LlmClientException("Groq returned HTTP 503"));
+        assertThatThrownBy(() -> offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID,
+                evaluated.offer().getPublicId()))
+                .isInstanceOf(EvaluationUnavailableException.class);
+
+        assertThatThrownBy(() -> evaluationRateLimiter.acquire(USER_ID))
+                .isInstanceOf(EvaluationLimitExceededException.class);
+    }
+
+    @Test
+    void evaluate_offerAlreadyEvaluatedWithCurrentConfiguration_doesNotConsumeEvaluationQuota() {
+        givenOwnProcess();
+        givenCurrentConfiguration(true, JAVA_CONFIGURATION.id());
+        SearchProcessOfferRow evaluated = evaluatedOffer(JAVA_CONFIGURATION.id());
+        givenEvaluations(evaluated);
+        assertThatThrownBy(() -> offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID,
+                evaluated.offer().getPublicId()))
+                .isInstanceOf(EvaluationAlreadyExistsException.class);
+
+        assertThatCode(() -> evaluationRateLimiter.acquire(USER_ID)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void evaluate_offerNotFoundForProcess_doesNotConsumeEvaluationQuota() {
+        givenOwnProcess();
+        givenCurrentConfiguration(true, JAVA_CONFIGURATION.id());
+        UUID offerPublicId = UUID.randomUUID();
+        when(searchProcessOfferRepository.findAllBySearchProcessIdAndOfferPublicIdOrderByCreatedAtDesc(
+                SEARCH_PROCESS_ID, offerPublicId))
+                .thenReturn(List.of());
+        assertThatThrownBy(() -> offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID, offerPublicId))
+                .isInstanceOf(OfferNotFoundException.class);
+
+        assertThatCode(() -> evaluationRateLimiter.acquire(USER_ID)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void evaluate_processNotFoundForUser_doesNotConsumeEvaluationQuota() {
+        givenProcessNotFound();
+        assertThatThrownBy(() -> offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_PUBLIC_ID,
+                UUID.randomUUID()))
+                .isInstanceOf(SearchProcessForOfferNotFoundException.class);
+
+        assertThatCode(() -> evaluationRateLimiter.acquire(USER_ID)).doesNotThrowAnyException();
     }
 
     // Another request saved the same key during the LLM call. The SQLException is nested as Hibernate nests it.

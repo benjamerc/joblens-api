@@ -4,6 +4,7 @@ import com.joblens.authentication.api.AccessTokenAuthenticator;
 import com.joblens.infrastructure.web.PageResponse;
 import com.joblens.offer.domain.entity.WorkMode;
 import com.joblens.offer.domain.exception.EvaluationAlreadyExistsException;
+import com.joblens.offer.domain.exception.EvaluationLimitExceededException;
 import com.joblens.offer.domain.exception.EvaluationUnavailableException;
 import com.joblens.offer.domain.exception.OfferNotFoundException;
 import com.joblens.offer.domain.exception.SearchProcessForOfferNotFoundException;
@@ -479,6 +480,16 @@ class OfferControllerTest {
 
         expectError(mockMvc.perform(authenticated(post(EVALUATIONS_PATH))), 503, "EVALUATION_UNAVAILABLE",
                 "The offer could not be evaluated right now. Please try again later", EVALUATIONS_PATH);
+    }
+
+    @Test
+    void evaluate_evaluationLimitExceeded_returns429EvaluationLimitExceeded() throws Exception {
+        when(offerService.evaluate(AUTHENTICATED_USER, SEARCH_PROCESS_ID, OFFER_ID))
+                .thenThrow(new EvaluationLimitExceededException());
+
+        expectError(mockMvc.perform(authenticated(post(EVALUATIONS_PATH))), 429, "EVALUATION_LIMIT_EXCEEDED",
+                "You have reached the maximum number of offer evaluations allowed per day. Please try again later",
+                EVALUATIONS_PATH);
     }
 
     @Test
