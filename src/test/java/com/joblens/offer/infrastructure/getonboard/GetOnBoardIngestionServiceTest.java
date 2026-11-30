@@ -31,7 +31,10 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
@@ -53,6 +56,7 @@ import static org.mockito.Mockito.when;
 class GetOnBoardIngestionServiceTest {
 
     private static final long SEARCH_PROCESS_ID = 3L;
+    private static final long USER_ID = 42L;
     private static final long CONFIGURATION_ID = 11L;
     private static final long PUBLISHED_AT = 1793993376L;
     private static final String JOB_POSITION = "Java developer";
@@ -86,6 +90,10 @@ class GetOnBoardIngestionServiceTest {
     private final GetOnBoardJobMapper jobMapper = new GetOnBoardJobMapper();
 
     private final AtomicLong nextOfferId = new AtomicLong(100);
+
+    // A limit of one makes a single recorded attempt observable: the next tryAcquire returns false.
+    private final ImmediateIngestionRateLimiter immediateIngestionRateLimiter = new ImmediateIngestionRateLimiter(
+            new ImmediateIngestionLimitProperties(1), Clock.fixed(Instant.parse("2026-03-01T10:00:00Z"), ZoneOffset.UTC));
 
     private GetOnBoardIngestionService ingestionService;
 
@@ -516,12 +524,93 @@ class GetOnBoardIngestionServiceTest {
         verify(getOnBoardClient, times(2)).fetchOffers(any());
     }
 
+    // immediate ingestion limit
+
+    @Test
+    void runImmediate_userWithQuotaLeft_fetchesOffersAndConsumesQuota() {
+        givenActiveProcessWithCriteria();
+        givenFetchedJobs();
+
+        ingestionService.runImmediate(SEARCH_PROCESS_ID, USER_ID);
+
+        verify(getOnBoardClient).fetchOffers(any());
+        assertThat(immediateIngestionRateLimiter.tryAcquire(USER_ID)).isFalse();
+    }
+
+    @Test
+    void runImmediate_userAtLimit_returnsZeroSummaryWithoutFetching() {
+        immediateIngestionRateLimiter.tryAcquire(USER_ID);
+        givenActiveProcessWithCriteria();
+
+        assertThat(ingestionService.runImmediate(SEARCH_PROCESS_ID, USER_ID)).isEqualTo(NOTHING_INGESTED);
+
+        verifyNoInteractions(getOnBoardClient, offerNormalizer, offerScorer, offerRepository,
+                searchProcessOfferRepository);
+    }
+
+    // The search already started, so it counts.
+    @Test
+    void runImmediate_fetchFails_consumesQuota() {
+        givenActiveProcessWithCriteria();
+        when(getOnBoardClient.fetchOffers(any())).thenThrow(new GetOnBoardClientException("Get on Board unavailable"));
+
+        assertThatThrownBy(() -> ingestionService.runImmediate(SEARCH_PROCESS_ID, USER_ID))
+                .isInstanceOf(GetOnBoardClientException.class);
+
+        assertThat(immediateIngestionRateLimiter.tryAcquire(USER_ID)).isFalse();
+    }
+
+    @Test
+    void runImmediate_pausedProcess_doesNotConsumeQuota() {
+        when(searchProcessApi.findCurrentStateById(SEARCH_PROCESS_ID))
+                .thenReturn(Optional.of(new SearchProcessCurrentState(false, CONFIGURATION_ID)));
+
+        ingestionService.runImmediate(SEARCH_PROCESS_ID, USER_ID);
+
+        assertThat(immediateIngestionRateLimiter.tryAcquire(USER_ID)).isTrue();
+    }
+
+    @Test
+    void runImmediate_configurationNotFound_doesNotConsumeQuota() {
+        givenActiveProcess();
+        when(configurationApi.findCriteriaById(CONFIGURATION_ID)).thenReturn(Optional.empty());
+
+        ingestionService.runImmediate(SEARCH_PROCESS_ID, USER_ID);
+
+        assertThat(immediateIngestionRateLimiter.tryAcquire(USER_ID)).isTrue();
+    }
+
+    // The outer run stands for the periodic cycle; the nested immediate run finds the process already running.
+    @Test
+    void runImmediate_processAlreadyRunning_doesNotConsumeQuota() {
+        givenActiveProcessWithCriteria();
+        when(getOnBoardClient.fetchOffers(any())).thenAnswer(invocation -> {
+            ingestionService.runImmediate(SEARCH_PROCESS_ID, USER_ID);
+            return List.of();
+        });
+
+        ingestionService.run(SEARCH_PROCESS_ID);
+
+        assertThat(immediateIngestionRateLimiter.tryAcquire(USER_ID)).isTrue();
+    }
+
+    @Test
+    void run_userAtImmediateLimit_stillFetchesOffers() {
+        immediateIngestionRateLimiter.tryAcquire(USER_ID);
+        givenActiveProcessWithCriteria();
+        givenFetchedJobs();
+
+        ingestionService.run(SEARCH_PROCESS_ID);
+
+        verify(getOnBoardClient).fetchOffers(any());
+    }
+
     private GetOnBoardIngestionService serviceWithMaxOffersPerRun(int maxOffersPerRun) {
         return new GetOnBoardIngestionService(searchProcessApi, configurationApi, getOnBoardClient,
                 new GetOnBoardSearchMapper(), jobMapper, offerNormalizer,
                 new OfferEvaluator(offerScorer, searchProcessOfferRepository), offerRepository,
                 searchProcessOfferRepository, new IngestionProperties(maxOffersPerRun, Duration.ZERO, true,
-                        Duration.ofHours(6), Duration.ofMinutes(1)));
+                        Duration.ofHours(6), Duration.ofMinutes(1)), immediateIngestionRateLimiter);
     }
 
     private void givenActiveProcess() {

@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 class GetOnBoardIngestionListenerTest {
 
     private static final long SEARCH_PROCESS_ID = 3L;
+    private static final long USER_ID = 42L;
 
     @Mock
     private GetOnBoardIngestionService ingestionService;
@@ -28,17 +29,18 @@ class GetOnBoardIngestionListenerTest {
     }
 
     @Test
-    void onSearchProcessActivated_event_runsIngestionForThatProcess() {
-        listener.onSearchProcessActivated(new SearchProcessActivated(SEARCH_PROCESS_ID));
+    void onSearchProcessActivated_event_runsImmediateIngestionForThatProcessAndUser() {
+        listener.onSearchProcessActivated(new SearchProcessActivated(SEARCH_PROCESS_ID, USER_ID));
 
-        verify(ingestionService).run(SEARCH_PROCESS_ID);
+        verify(ingestionService).runImmediate(SEARCH_PROCESS_ID, USER_ID);
     }
 
     @Test
     void onSearchProcessActivated_ingestionThrows_doesNotPropagate() {
-        when(ingestionService.run(SEARCH_PROCESS_ID)).thenThrow(new GetOnBoardClientException("Get on Board unavailable"));
+        when(ingestionService.runImmediate(SEARCH_PROCESS_ID, USER_ID))
+                .thenThrow(new GetOnBoardClientException("Get on Board unavailable"));
 
-        assertThatCode(() -> listener.onSearchProcessActivated(new SearchProcessActivated(SEARCH_PROCESS_ID)))
+        assertThatCode(() -> listener.onSearchProcessActivated(new SearchProcessActivated(SEARCH_PROCESS_ID, USER_ID)))
                 .doesNotThrowAnyException();
     }
 }

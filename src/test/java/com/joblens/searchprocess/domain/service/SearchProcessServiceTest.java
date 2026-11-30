@@ -506,7 +506,7 @@ class SearchProcessServiceTest {
         searchProcessService.assignConfiguration(AUTHENTICATED_USER, searchProcess.getPublicId(),
                 configurationPublicId);
 
-        verify(eventPublisher).publishEvent(new SearchProcessActivated(SEARCH_PROCESS_ID));
+        verify(eventPublisher).publishEvent(new SearchProcessActivated(SEARCH_PROCESS_ID, USER_ID));
     }
 
     @Test
