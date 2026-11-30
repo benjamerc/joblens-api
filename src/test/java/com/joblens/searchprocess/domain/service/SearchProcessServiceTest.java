@@ -10,8 +10,10 @@ import com.joblens.searchprocess.domain.entity.SearchProcess;
 import com.joblens.searchprocess.domain.entity.SearchProcessStatus;
 import com.joblens.searchprocess.domain.exception.ConfigurationToAssignNotFoundException;
 import com.joblens.searchprocess.domain.exception.CvToAssignNotFoundException;
+import com.joblens.searchprocess.domain.exception.SearchProcessLimitReachedException;
 import com.joblens.searchprocess.domain.exception.SearchProcessNotFoundException;
 import com.joblens.searchprocess.domain.repository.SearchProcessRepository;
+import com.joblens.searchprocess.infrastructure.SearchProcessProperties;
 import com.joblens.searchprocess.web.dto.response.SearchProcessResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,6 +48,7 @@ import static org.mockito.Mockito.when;
 class SearchProcessServiceTest {
 
     private static final long USER_ID = 42L;
+    private static final int MAX_PER_USER = 5;
     private static final long SEARCH_PROCESS_ID = 3L;
     private static final AuthenticatedUser AUTHENTICATED_USER = new AuthenticatedUser(USER_ID, UUID.randomUUID());
     private static final String NAME = "Backend jobs";
@@ -73,10 +76,34 @@ class SearchProcessServiceTest {
     @BeforeEach
     void setUp() {
         searchProcessService = new SearchProcessService(searchProcessRepository, cvApi, configurationApi, offerApi,
-                eventPublisher);
+                eventPublisher, new SearchProcessProperties(MAX_PER_USER));
     }
 
     // create
+
+    @Test
+    void create_oneBelowLimit_locksUserBeforeCountingAndSaves() {
+        when(searchProcessRepository.countByUserId(USER_ID)).thenReturn((long) MAX_PER_USER - 1);
+        when(searchProcessRepository.save(any(SearchProcess.class))).thenAnswer(returnsFirstArg());
+
+        searchProcessService.create(AUTHENTICATED_USER, NAME, DESCRIPTION);
+
+        InOrder inOrder = inOrder(searchProcessRepository);
+        inOrder.verify(searchProcessRepository).lockByUserId(USER_ID);
+        inOrder.verify(searchProcessRepository).countByUserId(USER_ID);
+        inOrder.verify(searchProcessRepository).save(any(SearchProcess.class));
+    }
+
+    // Also covers users who had more processes before the limit existed: they keep them but cannot add more.
+    @ParameterizedTest
+    @ValueSource(longs = {MAX_PER_USER, MAX_PER_USER + 1})
+    void create_userAtOrAboveLimit_throwsSearchProcessLimitReachedAndSavesNothing(long existing) {
+        when(searchProcessRepository.countByUserId(USER_ID)).thenReturn(existing);
+
+        assertThatThrownBy(() -> searchProcessService.create(AUTHENTICATED_USER, NAME, DESCRIPTION))
+                .isInstanceOf(SearchProcessLimitReachedException.class);
+        verify(searchProcessRepository, never()).save(any());
+    }
 
     @Test
     void create_validValues_savesActiveProcessForUserAndReturnsResponse() {

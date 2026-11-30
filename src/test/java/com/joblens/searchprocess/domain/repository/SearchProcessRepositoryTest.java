@@ -7,6 +7,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
@@ -28,6 +33,9 @@ class SearchProcessRepositoryTest {
 
     @Autowired
     private TestEntityManager entityManager;
+
+    @Autowired
+    private DataSource dataSource;
 
     // mapping
 
@@ -140,6 +148,38 @@ class SearchProcessRepositoryTest {
         assertThat(searchProcessRepository.findIdsByUserId(withoutProcesses)).isEmpty();
     }
 
+    // countByUserId
+
+    @Test
+    void countByUserId_activeAndPausedProcessesOfSeveralUsers_countsAllOfThatUsersProcesses() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long other = persistUser(entityManager, "other@example.com");
+        persistSearchProcess(owner, "Backend jobs");
+        SearchProcess paused = persistSearchProcess(owner, "Frontend jobs");
+        paused.pause();
+        entityManager.flush();
+        persistSearchProcess(other, "Data jobs");
+
+        assertThat(searchProcessRepository.countByUserId(owner)).isEqualTo(2);
+    }
+
+    // lockByUserId
+
+    // The test transaction holds the lock; another connection probes it without waiting.
+    @Test
+    void lockByUserId_lockHeld_otherTransactionCannotLockSameUser() throws SQLException {
+        searchProcessRepository.lockByUserId(1L);
+
+        assertThat(tryLockFromAnotherConnection(1L)).isFalse();
+    }
+
+    @Test
+    void lockByUserId_lockHeld_otherTransactionCanLockOtherUser() throws SQLException {
+        searchProcessRepository.lockByUserId(1L);
+
+        assertThat(tryLockFromAnotherConnection(2L)).isTrue();
+    }
+
     // findIdsByStatusOrderById
 
     @Test
@@ -232,6 +272,18 @@ class SearchProcessRepositoryTest {
                 .setParameter("configurationId", configurationId)
                 .setParameter("id", searchProcess.getId())
                 .executeUpdate();
+    }
+
+    // Runs in autocommit, so a lock it gets is released when the statement ends.
+    private boolean tryLockFromAnotherConnection(Long userId) throws SQLException {
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement("select pg_try_advisory_xact_lock(?)")) {
+            statement.setLong(1, userId);
+            try (ResultSet result = statement.executeQuery()) {
+                result.next();
+                return result.getBoolean(1);
+            }
+        }
     }
 
     private long countSearchProcessesInDatabase(Long userId) {

@@ -4,6 +4,7 @@ import com.joblens.authentication.api.AccessTokenAuthenticator;
 import com.joblens.searchprocess.domain.entity.SearchProcessStatus;
 import com.joblens.searchprocess.domain.exception.ConfigurationToAssignNotFoundException;
 import com.joblens.searchprocess.domain.exception.CvToAssignNotFoundException;
+import com.joblens.searchprocess.domain.exception.SearchProcessLimitReachedException;
 import com.joblens.searchprocess.domain.exception.SearchProcessNotFoundException;
 import com.joblens.searchprocess.domain.service.SearchProcessService;
 import com.joblens.searchprocess.web.dto.response.SearchProcessResponse;
@@ -183,6 +184,15 @@ class SearchProcessControllerTest {
                 .andExpect(status().isCreated());
 
         verify(searchProcessService).create(AUTHENTICATED_USER, NAME, description);
+    }
+
+    @Test
+    void create_limitReached_returns409SearchProcessLimitReached() throws Exception {
+        when(searchProcessService.create(AUTHENTICATED_USER, NAME, DESCRIPTION))
+                .thenThrow(new SearchProcessLimitReachedException());
+
+        expectError(postJson(CREATE_JSON), 409, "SEARCH_PROCESS_LIMIT_REACHED",
+                "You have reached the maximum number of search processes allowed", "/search-processes");
     }
 
     @Test
