@@ -33,6 +33,7 @@ public enum ErrorCode {
     CV_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "You have reached the maximum number of CVs allowed"),
     CV_NOT_FOUND(HttpStatus.NOT_FOUND, "CV not found"),
     SEARCH_PROCESS_NOT_FOUND(HttpStatus.NOT_FOUND, "Search process not found"),
+    SEARCH_PROCESS_LIMIT_REACHED(HttpStatus.CONFLICT, "You have reached the maximum number of search processes allowed"),
     CONFIGURATION_NOT_FOUND(HttpStatus.NOT_FOUND, "Configuration not found"),
     OFFER_NOT_FOUND(HttpStatus.NOT_FOUND, "Offer not found"),
     SEARCH_PROCESS_WITHOUT_CONFIGURATION(HttpStatus.CONFLICT, "The search process has no configuration"),

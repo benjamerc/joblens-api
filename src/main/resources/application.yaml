@@ -39,6 +39,8 @@ app:
     max-per-user: 10
     storage:
       base-path: ./data/cvs
+  search-process:
+    max-per-user: 5
   offer:
     getonboard:
       base-url: https://www.getonbrd.com/api/v0/

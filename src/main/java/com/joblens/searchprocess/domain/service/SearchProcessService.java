@@ -11,8 +11,10 @@ import com.joblens.searchprocess.domain.entity.SearchProcess;
 import com.joblens.searchprocess.domain.entity.SearchProcessStatus;
 import com.joblens.searchprocess.domain.exception.ConfigurationToAssignNotFoundException;
 import com.joblens.searchprocess.domain.exception.CvToAssignNotFoundException;
+import com.joblens.searchprocess.domain.exception.SearchProcessLimitReachedException;
 import com.joblens.searchprocess.domain.exception.SearchProcessNotFoundException;
 import com.joblens.searchprocess.domain.repository.SearchProcessRepository;
+import com.joblens.searchprocess.infrastructure.SearchProcessProperties;
 import com.joblens.searchprocess.web.dto.response.SearchProcessResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -32,10 +34,21 @@ public class SearchProcessService implements SearchProcessApi {
     private final ConfigurationApi configurationApi;
     private final OfferApi offerApi;
     private final ApplicationEventPublisher eventPublisher;
+    private final SearchProcessProperties searchProcessProperties;
 
+    /**
+     * @throws SearchProcessLimitReachedException if the user already has the maximum number of processes
+     */
+    @Transactional
     public SearchProcessResponse create(AuthenticatedUser authenticatedUser, String name, String description) {
+        Long userId = authenticatedUser.id();
+        // Held until commit, so a concurrent create by the same user counts after this one's insert is visible.
+        searchProcessRepository.lockByUserId(userId);
+        if (searchProcessRepository.countByUserId(userId) >= searchProcessProperties.maxPerUser()) {
+            throw new SearchProcessLimitReachedException();
+        }
         SearchProcess savedSearchProcess = searchProcessRepository.save(
-                new SearchProcess(authenticatedUser.id(), name.strip(), normalizeDescription(description)));
+                new SearchProcess(userId, name.strip(), normalizeDescription(description)));
         return toResponse(savedSearchProcess);
     }
 

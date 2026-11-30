@@ -26,6 +26,15 @@ public interface SearchProcessRepository extends JpaRepository<SearchProcess, Lo
 
     List<SearchProcess> findByUserIdOrderByCreatedAtDesc(Long userId);
 
+    long countByUserId(Long userId);
+
+    /**
+     * Takes a PostgreSQL transaction-level advisory lock keyed by the user id, so concurrent calls for the same user
+     * wait until the holder's transaction commits or rolls back. Must run inside a transaction.
+     */
+    @Query(value = "select pg_advisory_xact_lock(:userId)", nativeQuery = true)
+    void lockByUserId(@Param("userId") Long userId);
+
     @Modifying(flushAutomatically = true)
     @Query("update SearchProcess sp set sp.currentConfigurationId = null where sp.userId = :userId")
     void clearCurrentConfigurationByUserId(@Param("userId") Long userId);
