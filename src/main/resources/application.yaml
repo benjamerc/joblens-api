@@ -55,6 +55,8 @@ app:
       enabled: true
       interval: 6h
       initial-delay: 1m
+    immediate-ingestion:
+      max-per-user-per-day: 5
     groq:
       base-url: https://api.groq.com/openai/v1
       model: openai/gpt-oss-120b

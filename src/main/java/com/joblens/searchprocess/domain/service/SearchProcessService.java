@@ -113,7 +113,7 @@ public class SearchProcessService implements SearchProcessApi {
         // The response needs the updatedAt that @UpdateTimestamp only generates at flush time.
         searchProcessRepository.flush();
         if (firstConfiguration) {
-            eventPublisher.publishEvent(new SearchProcessActivated(searchProcess.getId()));
+            eventPublisher.publishEvent(new SearchProcessActivated(searchProcess.getId(), authenticatedUser.id()));
         }
         return toResponse(searchProcess);
     }

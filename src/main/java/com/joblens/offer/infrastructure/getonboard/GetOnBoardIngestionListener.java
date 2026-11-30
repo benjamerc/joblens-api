@@ -25,7 +25,7 @@ public class GetOnBoardIngestionListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onSearchProcessActivated(SearchProcessActivated event) {
         try {
-            IngestionSummary summary = ingestionService.run(event.searchProcessId());
+            IngestionSummary summary = ingestionService.runImmediate(event.searchProcessId(), event.userId());
             log.info("Search process {} ingested after its first configuration: {}", event.searchProcessId(),
                     summary);
         } catch (RuntimeException e) {

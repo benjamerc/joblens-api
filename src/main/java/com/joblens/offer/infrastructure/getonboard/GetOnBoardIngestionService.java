@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 
 /**
  * Ingestion of offers from Get on Board for one search process: fetches the offers, normalizes the
@@ -45,6 +46,7 @@ public class GetOnBoardIngestionService {
     private final OfferRepository offerRepository;
     private final SearchProcessOfferRepository searchProcessOfferRepository;
     private final IngestionProperties properties;
+    private final ImmediateIngestionRateLimiter immediateIngestionRateLimiter;
     // The first-configuration listener and the periodic cycle may ask for the same process at the same time.
     private final Set<Long> runningProcessIds = ConcurrentHashMap.newKeySet();
 
@@ -58,18 +60,38 @@ public class GetOnBoardIngestionService {
      * @throws com.joblens.offer.domain.exception.GetOnBoardClientException if fetching the offers fails
      */
     public IngestionSummary run(Long searchProcessId) {
+        return run(searchProcessId, () -> true);
+    }
+
+    /**
+     * Same as {@link #run(Long)}, but the run uses one of the user's immediate ingestions
+     * (see {@link ImmediateIngestionRateLimiter}). It is used only when the run would fetch offers, and it counts even
+     * if fetching or scoring then fails. Without one left, nothing is ingested.
+     */
+    public IngestionSummary runImmediate(Long searchProcessId, Long userId) {
+        return run(searchProcessId, () -> {
+            if (immediateIngestionRateLimiter.tryAcquire(userId)) {
+                return true;
+            }
+            log.info("Search process {} not ingested immediately: user {} reached the daily limit", searchProcessId,
+                    userId);
+            return false;
+        });
+    }
+
+    private IngestionSummary run(Long searchProcessId, BooleanSupplier quota) {
         if (!runningProcessIds.add(searchProcessId)) {
             log.info("Search process {} not ingested: its ingestion is already running", searchProcessId);
             return NOTHING_INGESTED;
         }
         try {
-            return ingest(searchProcessId);
+            return ingest(searchProcessId, quota);
         } finally {
             runningProcessIds.remove(searchProcessId);
         }
     }
 
-    private IngestionSummary ingest(Long searchProcessId) {
+    private IngestionSummary ingest(Long searchProcessId, BooleanSupplier quota) {
         Optional<SearchProcessCurrentState> state = searchProcessApi.findCurrentStateById(searchProcessId);
         if (state.isEmpty() || !state.get().active() || state.get().currentConfigurationId() == null) {
             log.info("Search process {} not ingested: it does not exist, is paused or has no configuration",
@@ -81,6 +103,9 @@ public class GetOnBoardIngestionService {
         if (criteria.isEmpty()) {
             log.info("Search process {} not ingested: configuration {} does not exist", searchProcessId,
                     configurationId);
+            return NOTHING_INGESTED;
+        }
+        if (!quota.getAsBoolean()) {
             return NOTHING_INGESTED;
         }
         ScoringCriteria scoringCriteria = offerEvaluator.toScoringCriteria(criteria.get());
