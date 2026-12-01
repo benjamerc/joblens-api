@@ -161,7 +161,8 @@ public class SearchProcessService implements SearchProcessApi {
         return searchProcessRepository.findById(searchProcessId)
                 .map(searchProcess -> new SearchProcessCurrentState(
                         searchProcess.getStatus() == SearchProcessStatus.ACTIVE,
-                        searchProcess.getCurrentConfigurationId()));
+                        searchProcess.getCurrentConfigurationId(),
+                        searchProcess.getCvId()));
     }
 
     @Override
