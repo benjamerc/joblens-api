@@ -1,4 +1,4 @@
-package com.joblens.offer.domain.exception;
+package com.joblens.infrastructure.llm;
 
 /**
  * Any failure of an LLM call, whatever the provider.

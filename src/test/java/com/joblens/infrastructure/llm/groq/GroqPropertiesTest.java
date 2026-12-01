@@ -1,4 +1,4 @@
-package com.joblens.offer.infrastructure.groq;
+package com.joblens.infrastructure.llm.groq;
 
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -18,8 +18,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class GroqPropertiesTest {
 
     private static final URI BASE_URL = URI.create("https://api.groq.com/openai/v1");
-    private static final String MODEL = "openai/gpt-oss-120b";
-    private static final String SCORING_MODEL = "openai/gpt-oss-20b";
     private static final String API_KEY = "test-api-key";
     private static final String REASONING_EFFORT = "low";
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
@@ -52,27 +50,19 @@ class GroqPropertiesTest {
 
     private static Stream<Arguments> invalidProperties() {
         return Stream.of(
-                Arguments.of(new GroqProperties(null, MODEL, SCORING_MODEL, API_KEY, REASONING_EFFORT,
+                Arguments.of(new GroqProperties(null, API_KEY, REASONING_EFFORT,
                         REQUEST_TIMEOUT, MAX_ATTEMPTS, RETRY_DELAYS, MAX_RETRY_DELAY), "baseUrl"),
-                Arguments.of(new GroqProperties(BASE_URL, null, SCORING_MODEL, API_KEY, REASONING_EFFORT,
-                        REQUEST_TIMEOUT, MAX_ATTEMPTS, RETRY_DELAYS, MAX_RETRY_DELAY), "model"),
-                Arguments.of(new GroqProperties(BASE_URL, "  ", SCORING_MODEL, API_KEY, REASONING_EFFORT,
-                        REQUEST_TIMEOUT, MAX_ATTEMPTS, RETRY_DELAYS, MAX_RETRY_DELAY), "model"),
-                Arguments.of(new GroqProperties(BASE_URL, MODEL, null, API_KEY, REASONING_EFFORT,
-                        REQUEST_TIMEOUT, MAX_ATTEMPTS, RETRY_DELAYS, MAX_RETRY_DELAY), "scoringModel"),
-                Arguments.of(new GroqProperties(BASE_URL, MODEL, "  ", API_KEY, REASONING_EFFORT,
-                        REQUEST_TIMEOUT, MAX_ATTEMPTS, RETRY_DELAYS, MAX_RETRY_DELAY), "scoringModel"),
-                Arguments.of(new GroqProperties(BASE_URL, MODEL, SCORING_MODEL, API_KEY, null,
+                Arguments.of(new GroqProperties(BASE_URL, API_KEY, null,
                         REQUEST_TIMEOUT, MAX_ATTEMPTS, RETRY_DELAYS, MAX_RETRY_DELAY), "reasoningEffort"),
-                Arguments.of(new GroqProperties(BASE_URL, MODEL, SCORING_MODEL, API_KEY, "",
+                Arguments.of(new GroqProperties(BASE_URL, API_KEY, "",
                         REQUEST_TIMEOUT, MAX_ATTEMPTS, RETRY_DELAYS, MAX_RETRY_DELAY), "reasoningEffort"),
-                Arguments.of(new GroqProperties(BASE_URL, MODEL, SCORING_MODEL, API_KEY, REASONING_EFFORT,
+                Arguments.of(new GroqProperties(BASE_URL, API_KEY, REASONING_EFFORT,
                         null, MAX_ATTEMPTS, RETRY_DELAYS, MAX_RETRY_DELAY), "requestTimeout"),
-                Arguments.of(new GroqProperties(BASE_URL, MODEL, SCORING_MODEL, API_KEY, REASONING_EFFORT,
+                Arguments.of(new GroqProperties(BASE_URL, API_KEY, REASONING_EFFORT,
                         REQUEST_TIMEOUT, 0, RETRY_DELAYS, MAX_RETRY_DELAY), "maxAttempts"),
-                Arguments.of(new GroqProperties(BASE_URL, MODEL, SCORING_MODEL, API_KEY, REASONING_EFFORT,
+                Arguments.of(new GroqProperties(BASE_URL, API_KEY, REASONING_EFFORT,
                         REQUEST_TIMEOUT, MAX_ATTEMPTS, List.of(), MAX_RETRY_DELAY), "retryDelays"),
-                Arguments.of(new GroqProperties(BASE_URL, MODEL, SCORING_MODEL, API_KEY, REASONING_EFFORT,
+                Arguments.of(new GroqProperties(BASE_URL, API_KEY, REASONING_EFFORT,
                         REQUEST_TIMEOUT, MAX_ATTEMPTS, RETRY_DELAYS, null), "maxRetryDelay")
         );
     }
@@ -82,7 +72,7 @@ class GroqPropertiesTest {
     }
 
     private static GroqProperties withApiKey(String apiKey) {
-        return new GroqProperties(BASE_URL, MODEL, SCORING_MODEL, apiKey, REASONING_EFFORT, REQUEST_TIMEOUT,
-                MAX_ATTEMPTS, RETRY_DELAYS, MAX_RETRY_DELAY);
+        return new GroqProperties(BASE_URL, apiKey, REASONING_EFFORT, REQUEST_TIMEOUT, MAX_ATTEMPTS, RETRY_DELAYS,
+                MAX_RETRY_DELAY);
     }
 }

@@ -1,7 +1,8 @@
 package com.joblens.offer.infrastructure.groq;
 
+import com.joblens.infrastructure.llm.LlmClientException;
+import com.joblens.infrastructure.llm.groq.GroqClient;
 import com.joblens.offer.domain.entity.Offer;
-import com.joblens.offer.domain.exception.LlmClientException;
 import com.joblens.offer.domain.normalization.NormalizationHints;
 import com.joblens.offer.domain.normalization.OfferNormalizer;
 import org.springframework.stereotype.Component;
@@ -73,10 +74,10 @@ public class GroqOfferNormalizer implements OfferNormalizer {
     private static final String TRUNCATION_MARKER = "[...]";
 
     private final GroqClient groqClient;
-    private final GroqProperties properties;
+    private final OfferGroqProperties properties;
     private final JsonMapper jsonMapper;
 
-    public GroqOfferNormalizer(GroqClient groqClient, GroqProperties properties, JsonMapper jsonMapper) {
+    public GroqOfferNormalizer(GroqClient groqClient, OfferGroqProperties properties, JsonMapper jsonMapper) {
         this.groqClient = groqClient;
         this.properties = properties;
         this.jsonMapper = jsonMapper;

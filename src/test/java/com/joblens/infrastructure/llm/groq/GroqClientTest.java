@@ -1,6 +1,6 @@
-package com.joblens.offer.infrastructure.groq;
+package com.joblens.infrastructure.llm.groq;
 
-import com.joblens.offer.domain.exception.LlmClientException;
+import com.joblens.infrastructure.llm.LlmClientException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -297,7 +297,7 @@ class GroqClientTest {
 
     private GroqClient clientWithRetryDelays(Duration... retryDelays) {
         return new GroqClient(restClientBuilder.build(), new GroqProperties(
-                URI.create(BASE_URL), "openai/gpt-oss-120b", "openai/gpt-oss-120b", API_KEY, "low",
+                URI.create(BASE_URL), API_KEY, "low",
                 Duration.ofSeconds(30), 3, List.of(retryDelays), Duration.ofSeconds(30)));
     }
 

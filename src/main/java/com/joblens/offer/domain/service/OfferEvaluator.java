@@ -41,7 +41,7 @@ public class OfferEvaluator {
      * saved when the scoring fails.
      *
      * @return the saved evaluation
-     * @throws com.joblens.offer.domain.exception.LlmClientException if the scoring fails
+     * @throws com.joblens.infrastructure.llm.LlmClientException if the scoring fails
      * @throws org.springframework.dao.DataIntegrityViolationException if the insert breaks a constraint, for
      *         example when the process already has an evaluation of the offer with that configuration
      */

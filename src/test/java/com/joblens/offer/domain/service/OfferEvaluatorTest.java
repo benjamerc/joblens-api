@@ -2,10 +2,10 @@ package com.joblens.offer.domain.service;
 
 import com.joblens.configuration.api.ConfigurationCriteria;
 import com.joblens.configuration.api.ConfigurationWorkMode;
+import com.joblens.infrastructure.llm.LlmClientException;
 import com.joblens.offer.domain.entity.Offer;
 import com.joblens.offer.domain.entity.SearchProcessOffer;
 import com.joblens.offer.domain.entity.WorkMode;
-import com.joblens.offer.domain.exception.LlmClientException;
 import com.joblens.offer.domain.repository.SearchProcessOfferRepository;
 import com.joblens.offer.domain.scoring.OfferScore;
 import com.joblens.offer.domain.scoring.OfferScorer;

@@ -1,7 +1,7 @@
 package com.joblens.offer.domain.normalization;
 
+import com.joblens.infrastructure.llm.LlmClientException;
 import com.joblens.offer.domain.entity.Offer;
-import com.joblens.offer.domain.exception.LlmClientException;
 
 public interface OfferNormalizer {
 

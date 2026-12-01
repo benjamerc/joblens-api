@@ -1,8 +1,9 @@
 package com.joblens.offer.infrastructure.groq;
 
+import com.joblens.infrastructure.llm.LlmClientException;
+import com.joblens.infrastructure.llm.groq.GroqClient;
 import com.joblens.offer.domain.entity.Offer;
 import com.joblens.offer.domain.entity.WorkMode;
-import com.joblens.offer.domain.exception.LlmClientException;
 import com.joblens.offer.domain.scoring.OfferScore;
 import com.joblens.offer.domain.scoring.ScoringCriteria;
 import org.junit.jupiter.api.Test;
@@ -11,8 +12,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.json.JsonMapper;
 
-import java.net.URI;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -28,9 +27,8 @@ import static org.mockito.Mockito.when;
 
 class GroqOfferScorerTest {
 
-    private static final GroqProperties PROPERTIES = new GroqProperties(URI.create("https://api.groq.com/openai/v1"),
-            "openai/gpt-oss-120b", "openai/gpt-oss-20b", "test-api-key", "low", Duration.ofSeconds(30), 3,
-            List.of(Duration.ZERO, Duration.ZERO), Duration.ofSeconds(30));
+    private static final OfferGroqProperties PROPERTIES =
+            new OfferGroqProperties("openai/gpt-oss-120b", "openai/gpt-oss-20b");
     private static final ScoringCriteria CRITERIA = new ScoringCriteria("Desarrollador Java",
             "Backend con microservicios", "Java, Spring Boot", "PHP", "Semi Senior", "Santiago, Chile",
             WorkMode.HYBRID);

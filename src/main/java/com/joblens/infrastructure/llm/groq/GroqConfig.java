@@ -1,4 +1,4 @@
-package com.joblens.offer.infrastructure.groq;
+package com.joblens.infrastructure.llm.groq;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -13,7 +13,7 @@ import java.net.http.HttpClient;
 public class GroqConfig {
 
     /**
-     * Not a default candidate, so injecting a RestClient by type still resolves to the Get on Board one.
+     * Not a default candidate, so injecting a RestClient by type still resolves to the application's default one.
      */
     @Bean(defaultCandidate = false)
     public RestClient groqRestClient(RestClient.Builder restClientBuilder, GroqProperties properties) {

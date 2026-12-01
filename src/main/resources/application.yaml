@@ -41,6 +41,14 @@ app:
       base-path: ./data/cvs
   search-process:
     max-per-user: 5
+  groq:
+    base-url: https://api.groq.com/openai/v1
+    api-key: ${GROQ_API_KEY:}
+    reasoning-effort: low
+    request-timeout: 30s
+    max-attempts: 3
+    retry-delays: 2s, 4s
+    max-retry-delay: 30s
   offer:
     getonboard:
       base-url: https://www.getonbrd.com/api/v0/
@@ -58,14 +66,7 @@ app:
     immediate-ingestion:
       max-per-user-per-day: 5
     groq:
-      base-url: https://api.groq.com/openai/v1
       model: openai/gpt-oss-120b
       scoring-model: openai/gpt-oss-20b
-      api-key: ${GROQ_API_KEY:}
-      reasoning-effort: low
-      request-timeout: 30s
-      max-attempts: 3
-      retry-delays: 2s, 4s
-      max-retry-delay: 30s
     evaluation:
       max-per-user-per-day: 20

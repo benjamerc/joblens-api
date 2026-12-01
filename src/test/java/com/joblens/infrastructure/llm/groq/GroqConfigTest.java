@@ -1,7 +1,5 @@
-package com.joblens.offer.infrastructure.groq;
+package com.joblens.infrastructure.llm.groq;
 
-import com.joblens.offer.infrastructure.getonboard.GetOnBoardConfig;
-import com.joblens.offer.infrastructure.getonboard.GetOnBoardProperties;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -77,16 +75,14 @@ class GroqConfigTest {
     }
 
     @Test
-    void groqRestClient_besideGetOnBoardRestClient_isNotInjectedByType() {
+    void groqRestClient_besideDefaultRestClient_isNotInjectedByType() {
         new ApplicationContextRunner()
                 .withBean(RestClient.Builder.class, RestClient::builder)
-                .withBean(GetOnBoardProperties.class, () -> new GetOnBoardProperties(
-                        URI.create("https://www.getonbrd.com/api/v0/"), Duration.ofSeconds(5), Duration.ofSeconds(15),
-                        5, 20, Duration.ofSeconds(1)))
+                .withBean("defaultRestClient", RestClient.class, () -> RestClient.builder().build())
                 .withBean(GroqProperties.class, () -> properties(Duration.ofSeconds(30)))
-                .withUserConfiguration(GetOnBoardConfig.class, GroqConfig.class)
+                .withUserConfiguration(GroqConfig.class)
                 .run(context -> assertThat(context.getBean(RestClient.class))
-                        .isSameAs(context.getBean("getOnBoardRestClient")));
+                        .isSameAs(context.getBean("defaultRestClient")));
     }
 
     private void respond(HttpExchange exchange) throws IOException {
@@ -109,7 +105,7 @@ class GroqConfigTest {
 
     private GroqProperties properties(Duration requestTimeout) {
         URI baseUrl = URI.create("http://localhost:" + server.getAddress().getPort() + "/openai/v1");
-        return new GroqProperties(baseUrl, "openai/gpt-oss-120b", "openai/gpt-oss-20b", "test-api-key", "low",
+        return new GroqProperties(baseUrl, "test-api-key", "low",
                 requestTimeout, 3, List.of(Duration.ZERO, Duration.ZERO), Duration.ofSeconds(30));
     }
 }

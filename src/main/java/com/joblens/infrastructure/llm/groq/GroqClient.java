@@ -1,8 +1,8 @@
-package com.joblens.offer.infrastructure.groq;
+package com.joblens.infrastructure.llm.groq;
 
-import com.joblens.offer.domain.exception.LlmClientException;
-import com.joblens.offer.infrastructure.groq.dto.GroqChatRequest;
-import com.joblens.offer.infrastructure.groq.dto.GroqChatResponse;
+import com.joblens.infrastructure.llm.LlmClientException;
+import com.joblens.infrastructure.llm.groq.dto.GroqChatRequest;
+import com.joblens.infrastructure.llm.groq.dto.GroqChatResponse;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;

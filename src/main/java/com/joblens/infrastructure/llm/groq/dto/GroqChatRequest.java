@@ -1,4 +1,4 @@
-package com.joblens.offer.infrastructure.groq.dto;
+package com.joblens.infrastructure.llm.groq.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
