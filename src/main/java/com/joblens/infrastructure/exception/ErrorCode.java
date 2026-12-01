@@ -43,6 +43,13 @@ public enum ErrorCode {
             "The offer could not be evaluated right now. Please try again later"),
     EVALUATION_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS,
             "You have reached the maximum number of offer evaluations allowed per day. Please try again later"),
+    SEARCH_PROCESS_WITHOUT_CV(HttpStatus.CONFLICT, "The search process has no CV"),
+    ANALYSIS_ALREADY_EXISTS(HttpStatus.CONFLICT,
+            "The offer is already analyzed with the current configuration and CV of the search process"),
+    ANALYSIS_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE,
+            "The offer could not be analyzed right now. Please try again later"),
+    ANALYSIS_LIMIT_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS,
+            "You have reached the maximum number of offer analyses allowed per day. Please try again later"),
     INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error. Please try again later");
 
     private final HttpStatus status;

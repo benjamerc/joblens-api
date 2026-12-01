@@ -70,3 +70,7 @@ app:
       scoring-model: openai/gpt-oss-20b
     evaluation:
       max-per-user-per-day: 20
+  analysis:
+    max-per-user-per-day: 10
+    groq:
+      model: openai/gpt-oss-120b
