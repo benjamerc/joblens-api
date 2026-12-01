@@ -1,6 +1,8 @@
 package com.joblens.offer.api;
 
 import java.util.Collection;
+import java.util.Optional;
+import java.util.UUID;
 
 public interface OfferApi {
 
@@ -13,4 +15,10 @@ public interface OfferApi {
      * search_process_offer references them.
      */
     void deleteAllForSearchProcesses(Collection<Long> searchProcessIds);
+
+    /**
+     * Finds the offer with the given public id, only if the search process has at least one evaluation of it.
+     * Internal lookup: it does not check which user owns the process.
+     */
+    Optional<OfferData> findEvaluatedOffer(Long searchProcessId, UUID offerPublicId);
 }
