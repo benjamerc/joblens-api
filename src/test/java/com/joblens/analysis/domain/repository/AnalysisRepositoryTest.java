@@ -11,6 +11,7 @@ import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.dao.DataIntegrityViolationException;
 
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -94,6 +95,67 @@ class AnalysisRepositoryTest {
         assertThat(countRowsInDatabase(searchProcessId)).isEqualTo(2);
     }
 
+    // findAllBySearchProcessIdAndOfferIdOrderByCreatedAtDesc
+
+    // Fixed timestamps that disagree with the key order, so the result depends only on created_at.
+    @Test
+    void findAllBySearchProcessIdAndOfferIdOrderByCreatedAtDesc_rowsOfSeveralProcessesAndOffers_returnsOnlyThoseNewestFirst() {
+        Long searchProcessId = persistSearchProcess(entityManager, userId, "Backend jobs");
+        Long otherSearchProcessId = persistSearchProcess(entityManager, userId, "Frontend jobs");
+        Long offerId = persistOffer();
+        Long otherOfferId = persistOffer();
+        Long configurationId = persistConfiguration(searchProcessId);
+        Long newerConfigurationId = persistConfiguration(searchProcessId);
+        Long cvId = persistCv();
+        Long otherCvId = persistCv();
+        persistAnalysis(searchProcessId, offerId, configurationId, cvId, Instant.parse("2026-01-01T00:00:00Z"));
+        persistAnalysis(searchProcessId, offerId, newerConfigurationId, cvId, Instant.parse("2026-01-03T00:00:00Z"));
+        persistAnalysis(searchProcessId, offerId, configurationId, otherCvId, Instant.parse("2026-01-02T00:00:00Z"));
+        persistAnalysis(searchProcessId, otherOfferId, configurationId, cvId, Instant.parse("2026-01-04T00:00:00Z"));
+        persistAnalysis(otherSearchProcessId, offerId, persistConfiguration(otherSearchProcessId), cvId,
+                Instant.parse("2026-01-05T00:00:00Z"));
+        entityManager.clear();
+
+        assertThat(analysisRepository.findAllBySearchProcessIdAndOfferIdOrderByCreatedAtDesc(searchProcessId, offerId))
+                .extracting(Analysis::getId)
+                .containsExactly(
+                        new AnalysisId(searchProcessId, offerId, newerConfigurationId, cvId),
+                        new AnalysisId(searchProcessId, offerId, configurationId, otherCvId),
+                        new AnalysisId(searchProcessId, offerId, configurationId, cvId));
+    }
+
+    // Inserted in ascending key order, so the result does not depend on insertion order.
+    @Test
+    void findAllBySearchProcessIdAndOfferIdOrderByCreatedAtDesc_sameCreatedAt_ordersByConfigurationThenCvDesc() {
+        Long searchProcessId = persistSearchProcess(entityManager, userId, "Backend jobs");
+        Long offerId = persistOffer();
+        Long configurationId = persistConfiguration(searchProcessId);
+        Long higherConfigurationId = persistConfiguration(searchProcessId);
+        Long cvId = persistCv();
+        Long higherCvId = persistCv();
+        Instant sameCreatedAt = Instant.parse("2026-01-01T00:00:00Z");
+        persistAnalysis(searchProcessId, offerId, configurationId, cvId, sameCreatedAt);
+        persistAnalysis(searchProcessId, offerId, configurationId, higherCvId, sameCreatedAt);
+        persistAnalysis(searchProcessId, offerId, higherConfigurationId, cvId, sameCreatedAt);
+        entityManager.clear();
+
+        assertThat(analysisRepository.findAllBySearchProcessIdAndOfferIdOrderByCreatedAtDesc(searchProcessId, offerId))
+                .extracting(Analysis::getId)
+                .containsExactly(
+                        new AnalysisId(searchProcessId, offerId, higherConfigurationId, cvId),
+                        new AnalysisId(searchProcessId, offerId, configurationId, higherCvId),
+                        new AnalysisId(searchProcessId, offerId, configurationId, cvId));
+    }
+
+    @Test
+    void findAllBySearchProcessIdAndOfferIdOrderByCreatedAtDesc_noAnalyses_returnsEmptyList() {
+        Long searchProcessId = persistSearchProcess(entityManager, userId, "Backend jobs");
+        Long offerId = persistOffer();
+
+        assertThat(analysisRepository.findAllBySearchProcessIdAndOfferIdOrderByCreatedAtDesc(searchProcessId, offerId))
+                .isEmpty();
+    }
+
     // deleteAllBySearchProcessIds
 
     @Test
@@ -170,6 +232,23 @@ class AnalysisRepositoryTest {
 
     private void persistAnalysis(Long searchProcessId, Long offerId, Long configurationId, Long cvId) {
         entityManager.persistAndFlush(new Analysis(searchProcessId, offerId, configurationId, cvId, RESULT));
+    }
+
+    // Overwrites the created_at that @CreationTimestamp set, so the test controls the order.
+    private void persistAnalysis(Long searchProcessId, Long offerId, Long configurationId, Long cvId,
+                                 Instant createdAt) {
+        persistAnalysis(searchProcessId, offerId, configurationId, cvId);
+        entityManager.getEntityManager()
+                .createNativeQuery("""
+                        update analysis set created_at = :createdAt
+                        where search_process_id = :searchProcessId and offer_id = :offerId
+                          and configuration_id = :configurationId and cv_id = :cvId""")
+                .setParameter("createdAt", createdAt)
+                .setParameter("searchProcessId", searchProcessId)
+                .setParameter("offerId", offerId)
+                .setParameter("configurationId", configurationId)
+                .setParameter("cvId", cvId)
+                .executeUpdate();
     }
 
     // Inserted with SQL so this module's tests don't depend on the configuration module's Configuration entity.
