@@ -2,6 +2,7 @@ package com.joblens.cv.domain.service;
 
 import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.cv.api.CvApi;
+import com.joblens.cv.api.CvReference;
 import com.joblens.cv.domain.entity.Cv;
 import com.joblens.cv.domain.exception.CvLimitExceededException;
 import com.joblens.cv.domain.exception.CvNotFoundException;
@@ -21,9 +22,13 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -110,6 +115,20 @@ public class CvService implements CvApi {
     @Override
     public Optional<UUID> findPublicIdById(Long cvId) {
         return cvRepository.findPublicIdById(cvId);
+    }
+
+    @Override
+    public Optional<String> findOwnedCvContentByUser(Long cvId, Long userId) {
+        return cvRepository.findContentByIdAndUserId(cvId, userId);
+    }
+
+    @Override
+    public Map<Long, CvReference> findReferencesByIds(Collection<Long> cvIds) {
+        if (cvIds.isEmpty()) {
+            return Map.of();
+        }
+        return cvRepository.findReferencesByIds(cvIds).stream()
+                .collect(Collectors.toMap(CvReference::id, Function.identity()));
     }
 
     private void deleteStoredFile(Long userId, String storageKey) {
