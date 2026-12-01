@@ -680,7 +680,7 @@ class SearchProcessServiceTest {
         when(searchProcessRepository.findById(SEARCH_PROCESS_ID)).thenReturn(Optional.of(searchProcess));
 
         assertThat(searchProcessService.findCurrentStateById(SEARCH_PROCESS_ID))
-                .contains(new SearchProcessCurrentState(true, 11L));
+                .contains(new SearchProcessCurrentState(true, 11L, null));
     }
 
     @Test
@@ -689,7 +689,7 @@ class SearchProcessServiceTest {
         when(searchProcessRepository.findById(SEARCH_PROCESS_ID)).thenReturn(Optional.of(searchProcess));
 
         assertThat(searchProcessService.findCurrentStateById(SEARCH_PROCESS_ID))
-                .contains(new SearchProcessCurrentState(true, null));
+                .contains(new SearchProcessCurrentState(true, null, null));
     }
 
     @Test
@@ -700,7 +700,7 @@ class SearchProcessServiceTest {
         when(searchProcessRepository.findById(SEARCH_PROCESS_ID)).thenReturn(Optional.of(searchProcess));
 
         assertThat(searchProcessService.findCurrentStateById(SEARCH_PROCESS_ID))
-                .contains(new SearchProcessCurrentState(false, 11L));
+                .contains(new SearchProcessCurrentState(false, 11L, null));
     }
 
     @Test
@@ -710,7 +710,18 @@ class SearchProcessServiceTest {
         when(searchProcessRepository.findById(SEARCH_PROCESS_ID)).thenReturn(Optional.of(searchProcess));
 
         assertThat(searchProcessService.findCurrentStateById(SEARCH_PROCESS_ID))
-                .contains(new SearchProcessCurrentState(false, null));
+                .contains(new SearchProcessCurrentState(false, null, null));
+    }
+
+    @Test
+    void findCurrentStateById_processWithCv_returnsCvId() {
+        SearchProcess searchProcess = new SearchProcess(USER_ID, NAME, DESCRIPTION);
+        searchProcess.assignConfiguration(11L);
+        searchProcess.assignCv(21L);
+        when(searchProcessRepository.findById(SEARCH_PROCESS_ID)).thenReturn(Optional.of(searchProcess));
+
+        assertThat(searchProcessService.findCurrentStateById(SEARCH_PROCESS_ID))
+                .contains(new SearchProcessCurrentState(true, 11L, 21L));
     }
 
     @Test

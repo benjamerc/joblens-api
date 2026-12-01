@@ -677,7 +677,7 @@ class OfferServiceTest {
 
     private void givenCurrentConfiguration(boolean active, Long configurationId) {
         when(searchProcessApi.findCurrentStateById(SEARCH_PROCESS_ID))
-                .thenReturn(Optional.of(new SearchProcessCurrentState(active, configurationId)));
+                .thenReturn(Optional.of(new SearchProcessCurrentState(active, configurationId, null)));
     }
 
     private void givenCurrentCriteria() {

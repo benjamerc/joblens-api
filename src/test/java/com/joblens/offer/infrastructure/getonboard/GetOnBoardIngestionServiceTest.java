@@ -116,7 +116,7 @@ class GetOnBoardIngestionServiceTest {
     @Test
     void run_pausedProcess_returnsZeroSummaryAndCallsNothingElse() {
         when(searchProcessApi.findCurrentStateById(SEARCH_PROCESS_ID))
-                .thenReturn(Optional.of(new SearchProcessCurrentState(false, CONFIGURATION_ID)));
+                .thenReturn(Optional.of(new SearchProcessCurrentState(false, CONFIGURATION_ID, null)));
 
         assertThat(ingestionService.run(SEARCH_PROCESS_ID)).isEqualTo(NOTHING_INGESTED);
 
@@ -126,7 +126,7 @@ class GetOnBoardIngestionServiceTest {
     @Test
     void run_processWithoutConfiguration_returnsZeroSummaryAndCallsNothingElse() {
         when(searchProcessApi.findCurrentStateById(SEARCH_PROCESS_ID))
-                .thenReturn(Optional.of(new SearchProcessCurrentState(true, null)));
+                .thenReturn(Optional.of(new SearchProcessCurrentState(true, null, null)));
 
         assertThat(ingestionService.run(SEARCH_PROCESS_ID)).isEqualTo(NOTHING_INGESTED);
 
@@ -563,7 +563,7 @@ class GetOnBoardIngestionServiceTest {
     @Test
     void runImmediate_pausedProcess_doesNotConsumeQuota() {
         when(searchProcessApi.findCurrentStateById(SEARCH_PROCESS_ID))
-                .thenReturn(Optional.of(new SearchProcessCurrentState(false, CONFIGURATION_ID)));
+                .thenReturn(Optional.of(new SearchProcessCurrentState(false, CONFIGURATION_ID, null)));
 
         ingestionService.runImmediate(SEARCH_PROCESS_ID, USER_ID);
 
@@ -615,7 +615,7 @@ class GetOnBoardIngestionServiceTest {
 
     private void givenActiveProcess() {
         when(searchProcessApi.findCurrentStateById(SEARCH_PROCESS_ID))
-                .thenReturn(Optional.of(new SearchProcessCurrentState(true, CONFIGURATION_ID)));
+                .thenReturn(Optional.of(new SearchProcessCurrentState(true, CONFIGURATION_ID, null)));
     }
 
     private void givenCriteria(ConfigurationCriteria criteria) {
