@@ -1,5 +1,6 @@
 package com.joblens.searchprocess.domain.service;
 
+import com.joblens.analysis.api.AnalysisApi;
 import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.configuration.api.ConfigurationApi;
 import com.joblens.cv.api.CvApi;
@@ -33,6 +34,7 @@ public class SearchProcessService implements SearchProcessApi {
     private final CvApi cvApi;
     private final ConfigurationApi configurationApi;
     private final OfferApi offerApi;
+    private final AnalysisApi analysisApi;
     private final ApplicationEventPublisher eventPublisher;
     private final SearchProcessProperties searchProcessProperties;
 
@@ -121,9 +123,9 @@ public class SearchProcessService implements SearchProcessApi {
     @Transactional
     public void delete(AuthenticatedUser authenticatedUser, UUID publicId) {
         SearchProcess searchProcess = findOwnedSearchProcess(authenticatedUser, publicId);
-        // TODO: once the analysis module exists, delete the process's analysis rows here, BEFORE its
-        //  configurations: they reference them through configuration_id. The CV is not touched: it
-        //  belongs to the user. No ON DELETE CASCADE: every module deletes its own data manually.
+        // Analyses go BEFORE the configurations: they reference them through configuration_id. The CV is
+        // not touched: it belongs to the user. No ON DELETE CASCADE: every module deletes its own data manually.
+        analysisApi.deleteAllForSearchProcesses(List.of(searchProcess.getId()));
         offerApi.deleteAllForSearchProcesses(List.of(searchProcess.getId()));
         // Breaks the foreign key cycle with configuration before its rows are deleted.
         searchProcess.clearCurrentConfiguration();
@@ -137,10 +139,10 @@ public class SearchProcessService implements SearchProcessApi {
     @Transactional
         public void deleteAllForUser(Long userId) {
         List<Long> searchProcessIds = searchProcessRepository.findIdsByUserId(userId);
-        // TODO: once the analysis module exists, delete the analysis rows of the user's processes
-        //  here, BEFORE their configurations, in the same order as in delete. The CV is not touched
-        //  here: the cv module's deleteAllForUser removes it. No ON DELETE CASCADE: every module
-        //  deletes its own data manually.
+        // Analyses go BEFORE the configurations, in the same order as in delete. The CV is not touched here:
+        // the cv module's deleteAllForUser removes it. No ON DELETE CASCADE: every module deletes its own
+        // data manually.
+        analysisApi.deleteAllForSearchProcesses(searchProcessIds);
         offerApi.deleteAllForSearchProcesses(searchProcessIds);
         // Breaks the foreign key cycle with configuration before its rows are deleted. A bulk update
         // runs against the database immediately, so no flush is needed.

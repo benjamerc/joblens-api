@@ -53,8 +53,7 @@ public class UserService {
             throw new InvalidCurrentPasswordException();
         }
         // Search processes go BEFORE cvApi: search_process references cv.
-        // TODO: analysis also references cv; once that module exists, delete its data before cvApi too.
-        //  No ON DELETE CASCADE: every module deletes its own data manually.
+        // No ON DELETE CASCADE: every module deletes its own data manually.
         refreshTokenService.deleteAllForUser(user.getId());
         searchProcessApi.deleteAllForUser(user.getId());
         cvApi.deleteAllForUser(user.getId());
