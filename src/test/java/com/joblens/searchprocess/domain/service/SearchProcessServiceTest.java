@@ -1,5 +1,6 @@
 package com.joblens.searchprocess.domain.service;
 
+import com.joblens.analysis.api.AnalysisApi;
 import com.joblens.authentication.api.AuthenticatedUser;
 import com.joblens.configuration.api.ConfigurationApi;
 import com.joblens.cv.api.CvApi;
@@ -69,6 +70,9 @@ class SearchProcessServiceTest {
     private OfferApi offerApi;
 
     @Mock
+    private AnalysisApi analysisApi;
+
+    @Mock
     private ApplicationEventPublisher eventPublisher;
 
     private SearchProcessService searchProcessService;
@@ -76,7 +80,7 @@ class SearchProcessServiceTest {
     @BeforeEach
     void setUp() {
         searchProcessService = new SearchProcessService(searchProcessRepository, cvApi, configurationApi, offerApi,
-                eventPublisher, new SearchProcessProperties(MAX_PER_USER));
+                analysisApi, eventPublisher, new SearchProcessProperties(MAX_PER_USER));
     }
 
     // create
@@ -579,7 +583,7 @@ class SearchProcessServiceTest {
     // delete
 
     @Test
-    void delete_ownProcess_deletesOfferDataClearsCurrentConfigurationFlushesAndDeletesConfigurationsThenProcess() {
+    void delete_ownProcess_deletesAnalysesAndOfferDataClearsCurrentConfigurationFlushesAndDeletesConfigurationsThenProcess() {
         SearchProcess searchProcess = givenOwnProcess(persistedSearchProcess());
         searchProcess.assignConfiguration(11L);
         // The offer data must be deleted before the current configuration is cleared.
@@ -596,7 +600,8 @@ class SearchProcessServiceTest {
         searchProcessService.delete(AUTHENTICATED_USER, searchProcess.getPublicId());
 
         assertThat(searchProcess.getCurrentConfigurationId()).isNull();
-        InOrder inOrder = inOrder(offerApi, searchProcessRepository, configurationApi);
+        InOrder inOrder = inOrder(analysisApi, offerApi, searchProcessRepository, configurationApi);
+        inOrder.verify(analysisApi).deleteAllForSearchProcesses(List.of(SEARCH_PROCESS_ID));
         inOrder.verify(offerApi).deleteAllForSearchProcesses(List.of(SEARCH_PROCESS_ID));
         inOrder.verify(searchProcessRepository).flush();
         inOrder.verify(configurationApi).deleteAllForSearchProcesses(List.of(SEARCH_PROCESS_ID));
@@ -610,20 +615,21 @@ class SearchProcessServiceTest {
 
         assertThatThrownBy(() -> searchProcessService.delete(AUTHENTICATED_USER, publicId))
                 .isInstanceOf(SearchProcessNotFoundException.class);
-        verifyNoInteractions(configurationApi, offerApi);
+        verifyNoInteractions(configurationApi, offerApi, analysisApi);
         verify(searchProcessRepository, never()).delete(any());
     }
 
     // deleteAllForUser
 
     @Test
-    void deleteAllForUser_userWithProcesses_deletesOfferDataClearsCurrentConfigurationsDeletesConfigurationsThenProcesses() {
+    void deleteAllForUser_userWithProcesses_deletesAnalysesAndOfferDataClearsCurrentConfigurationsDeletesConfigurationsThenProcesses() {
         List<Long> searchProcessIds = List.of(SEARCH_PROCESS_ID, 8L);
         when(searchProcessRepository.findIdsByUserId(USER_ID)).thenReturn(searchProcessIds);
 
         searchProcessService.deleteAllForUser(USER_ID);
 
-        InOrder inOrder = inOrder(offerApi, searchProcessRepository, configurationApi);
+        InOrder inOrder = inOrder(analysisApi, offerApi, searchProcessRepository, configurationApi);
+        inOrder.verify(analysisApi).deleteAllForSearchProcesses(searchProcessIds);
         inOrder.verify(offerApi).deleteAllForSearchProcesses(searchProcessIds);
         inOrder.verify(searchProcessRepository).clearCurrentConfigurationByUserId(USER_ID);
         inOrder.verify(configurationApi).deleteAllForSearchProcesses(searchProcessIds);
@@ -636,7 +642,8 @@ class SearchProcessServiceTest {
 
         searchProcessService.deleteAllForUser(USER_ID);
 
-        InOrder inOrder = inOrder(offerApi, searchProcessRepository, configurationApi);
+        InOrder inOrder = inOrder(analysisApi, offerApi, searchProcessRepository, configurationApi);
+        inOrder.verify(analysisApi).deleteAllForSearchProcesses(List.of());
         inOrder.verify(offerApi).deleteAllForSearchProcesses(List.of());
         inOrder.verify(searchProcessRepository).clearCurrentConfigurationByUserId(USER_ID);
         inOrder.verify(configurationApi).deleteAllForSearchProcesses(List.of());
