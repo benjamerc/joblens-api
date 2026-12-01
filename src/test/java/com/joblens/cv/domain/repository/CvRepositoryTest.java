@@ -1,5 +1,6 @@
 package com.joblens.cv.domain.repository;
 
+import com.joblens.cv.api.CvReference;
 import com.joblens.cv.domain.entity.Cv;
 import com.joblens.support.JpaSliceTest;
 import org.junit.jupiter.api.Test;
@@ -9,6 +10,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 
 import static com.joblens.support.SqlFixtures.countWhere;
 import static com.joblens.support.SqlFixtures.persistUser;
@@ -174,6 +176,43 @@ class CvRepositoryTest {
         persistCv(owner, "a.pdf");
 
         assertThat(cvRepository.findPublicIdById(-1L)).isEmpty();
+    }
+
+    // findContentByIdAndUserId
+
+    @Test
+    void findContentByIdAndUserId_ownCv_returnsStoredContent() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Cv cv = persistCv(owner, "a.pdf");
+        entityManager.clear();
+
+        assertThat(cvRepository.findContentByIdAndUserId(cv.getId(), owner)).contains(CONTENT);
+    }
+
+    @Test
+    void findContentByIdAndUserId_otherUsersCv_returnsEmpty() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long other = persistUser(entityManager, "other@example.com");
+        Cv cv = persistCv(owner, "a.pdf");
+        entityManager.clear();
+
+        assertThat(cvRepository.findContentByIdAndUserId(cv.getId(), other)).isEmpty();
+    }
+
+    // findReferencesByIds
+
+    @Test
+    void findReferencesByIds_someIds_returnsOnlyThoseCvsReferences() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Cv first = persistCv(owner, "a.pdf");
+        persistCv(owner, "b.pdf");
+        Cv third = entityManager.persistAndFlush(new Cv(owner, "cv-kotlin.pdf", CONTENT, "c.pdf"));
+        entityManager.clear();
+
+        assertThat(cvRepository.findReferencesByIds(List.of(first.getId(), third.getId(), -1L)))
+                .containsExactlyInAnyOrder(
+                        new CvReference(first.getId(), first.getPublicId(), FILE_NAME),
+                        new CvReference(third.getId(), third.getPublicId(), "cv-kotlin.pdf"));
     }
 
     // deleteAllByUserId

@@ -1,6 +1,7 @@
 package com.joblens.cv.domain.service;
 
 import com.joblens.authentication.api.AuthenticatedUser;
+import com.joblens.cv.api.CvReference;
 import com.joblens.cv.domain.entity.Cv;
 import com.joblens.cv.domain.exception.CvFileEmptyException;
 import com.joblens.cv.domain.exception.CvFileWithoutTextException;
@@ -31,6 +32,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -311,6 +313,43 @@ class CvServiceTest {
         when(cvRepository.findPublicIdById(7L)).thenReturn(Optional.empty());
 
         assertThat(cvService.findPublicIdById(7L)).isEmpty();
+    }
+
+    // findOwnedCvContentByUser
+
+    @Test
+    void findOwnedCvContentByUser_ownCv_returnsStoredContent() {
+        when(cvRepository.findContentByIdAndUserId(7L, USER_ID)).thenReturn(Optional.of("Jane Doe, Java developer"));
+
+        assertThat(cvService.findOwnedCvContentByUser(7L, USER_ID)).contains("Jane Doe, Java developer");
+        verifyNoInteractions(fileStorage);
+    }
+
+    // Also covers another user's CV: the lookup is scoped to the given user's id.
+    @Test
+    void findOwnedCvContentByUser_cvNotFoundForUser_returnsEmpty() {
+        when(cvRepository.findContentByIdAndUserId(7L, USER_ID)).thenReturn(Optional.empty());
+
+        assertThat(cvService.findOwnedCvContentByUser(7L, USER_ID)).isEmpty();
+    }
+
+    // findReferencesByIds
+
+    @Test
+    void findReferencesByIds_existingCvs_returnsReferencesKeyedById() {
+        CvReference first = new CvReference(7L, UUID.randomUUID(), "cv-java.pdf");
+        CvReference second = new CvReference(8L, UUID.randomUUID(), "cv-kotlin.pdf");
+        when(cvRepository.findReferencesByIds(List.of(7L, 8L))).thenReturn(List.of(first, second));
+
+        assertThat(cvService.findReferencesByIds(List.of(7L, 8L)))
+                .containsExactlyInAnyOrderEntriesOf(Map.of(7L, first, 8L, second));
+    }
+
+    @Test
+    void findReferencesByIds_emptyCollection_returnsEmptyMapWithoutQuerying() {
+        assertThat(cvService.findReferencesByIds(List.of())).isEmpty();
+
+        verifyNoInteractions(cvRepository);
     }
 
     // deleteAllForUser
