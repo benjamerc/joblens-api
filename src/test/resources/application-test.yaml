@@ -12,3 +12,6 @@ app:
     ingestion:
       # No test context may fire an ingestion, which would call Get on Board and Groq.
       enabled: false
+    cleanup:
+      # No test context may run the cleanup job; flow tests call the cleanup themselves.
+      enabled: false

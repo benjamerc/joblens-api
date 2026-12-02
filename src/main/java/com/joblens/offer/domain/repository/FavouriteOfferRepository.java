@@ -14,4 +14,8 @@ public interface FavouriteOfferRepository extends JpaRepository<FavouriteOffer, 
     @Modifying(flushAutomatically = true)
     @Query("delete from FavouriteOffer f where f.id.searchProcessId in :searchProcessIds")
     void deleteAllBySearchProcessIds(@Param("searchProcessIds") Collection<Long> searchProcessIds);
+
+    @Modifying(flushAutomatically = true)
+    @Query("delete from FavouriteOffer f where f.id.offerId in :offerIds")
+    void deleteAllByOfferIds(@Param("offerIds") Collection<Long> offerIds);
 }

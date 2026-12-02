@@ -70,6 +70,11 @@ app:
       scoring-model: openai/gpt-oss-20b
     evaluation:
       max-per-user-per-day: 20
+    cleanup:
+      enabled: true
+      cron: "0 0 4 * * *"
+      retention: 365d
+      batch-size: 500
   analysis:
     max-per-user-per-day: 10
     groq:

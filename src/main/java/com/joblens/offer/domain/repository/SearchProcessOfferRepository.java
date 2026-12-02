@@ -98,4 +98,8 @@ public interface SearchProcessOfferRepository extends JpaRepository<SearchProces
     @Modifying(flushAutomatically = true)
     @Query("delete from SearchProcessOffer spo where spo.id.searchProcessId in :searchProcessIds")
     void deleteAllBySearchProcessIds(@Param("searchProcessIds") Collection<Long> searchProcessIds);
+
+    @Modifying(flushAutomatically = true)
+    @Query("delete from SearchProcessOffer spo where spo.id.offerId in :offerIds")
+    void deleteAllByOfferIds(@Param("offerIds") Collection<Long> offerIds);
 }
