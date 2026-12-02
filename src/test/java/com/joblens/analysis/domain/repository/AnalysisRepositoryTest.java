@@ -207,6 +207,31 @@ class AnalysisRepositoryTest {
         assertThat(countWhere(entityManager, "cv", "id", cvId)).isEqualTo(1);
     }
 
+    // deleteAllByOfferIds
+
+    @Test
+    void deleteAllByOfferIds_rowsOfSeveralOffersAndProcesses_deletesThoseOffersRowsInEveryProcess() {
+        Long backendProcess = persistSearchProcess(entityManager, userId, "Backend jobs");
+        Long frontendProcess = persistSearchProcess(entityManager, userId, "Frontend jobs");
+        Long backendConfigurationId = persistConfiguration(backendProcess);
+        Long frontendConfigurationId = persistConfiguration(frontendProcess);
+        Long offerId = persistOffer();
+        Long otherOfferId = persistOffer();
+        Long keptOfferId = persistOffer();
+        Long cvId = persistCv();
+        persistAnalysis(backendProcess, offerId, backendConfigurationId, cvId);
+        persistAnalysis(frontendProcess, offerId, frontendConfigurationId, cvId);
+        persistAnalysis(backendProcess, otherOfferId, backendConfigurationId, cvId);
+        persistAnalysis(backendProcess, keptOfferId, backendConfigurationId, cvId);
+        persistAnalysis(frontendProcess, keptOfferId, frontendConfigurationId, cvId);
+
+        analysisRepository.deleteAllByOfferIds(List.of(offerId, otherOfferId));
+
+        assertThat(countWhere(entityManager, "analysis", "offer_id", offerId)).isZero();
+        assertThat(countWhere(entityManager, "analysis", "offer_id", otherOfferId)).isZero();
+        assertThat(countWhere(entityManager, "analysis", "offer_id", keptOfferId)).isEqualTo(2);
+    }
+
     private static List<String> sqlStates(Throwable exception) {
         List<String> states = new ArrayList<>();
         for (Throwable cause = exception; cause != null; cause = cause.getCause()) {

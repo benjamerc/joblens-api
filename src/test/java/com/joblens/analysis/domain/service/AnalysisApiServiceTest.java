@@ -36,4 +36,15 @@ class AnalysisApiServiceTest {
 
         verify(analysisRepository).deleteAllBySearchProcessIds(searchProcessIds);
     }
+
+    // deleteAllForOffers
+
+    @Test
+    void deleteAllForOffers_offerIds_deletesTheirAnalyses() {
+        List<Long> offerIds = List.of(11L, 12L);
+
+        analysisApiService.deleteAllForOffers(offerIds);
+
+        verify(analysisRepository).deleteAllByOfferIds(offerIds);
+    }
 }
