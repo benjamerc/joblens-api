@@ -3,6 +3,9 @@ package com.joblens.offer;
 import com.joblens.infrastructure.llm.LlmClientException;
 import com.joblens.offer.domain.scoring.OfferScore;
 import com.joblens.offer.domain.scoring.OfferScorer;
+import com.joblens.offer.domain.service.OfferCleanupService;
+import com.joblens.offer.infrastructure.cleanup.OfferCleanupProperties;
+import com.joblens.offer.infrastructure.cleanup.OfferCleanupScheduler;
 import com.joblens.support.DatabaseCleaner;
 import com.joblens.support.FlowIntegrationTest;
 import org.junit.jupiter.api.AfterEach;
@@ -16,8 +19,12 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 
 import static com.joblens.support.ApiErrorAssertions.expectError;
@@ -55,6 +62,7 @@ class OfferFlowIntegrationTest {
     private static final String OTHER_EMAIL = "offer-flow-other@example.com";
     private static final String PASSWORD = "secret-password";
     private static final Instant NOW = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+    private static final Duration RETENTION = Duration.ofDays(365);
 
     @Autowired
     private MockMvc mockMvc;
@@ -64,6 +72,12 @@ class OfferFlowIntegrationTest {
 
     @Autowired
     private DatabaseCleaner databaseCleaner;
+
+    @Autowired
+    private OfferCleanupService offerCleanupService;
+
+    @Autowired
+    private Clock clock;
 
     @MockitoBean
     private OfferScorer offerScorer;
@@ -235,6 +249,56 @@ class OfferFlowIntegrationTest {
         assertThat(countRows("search_process_offer")).isEqualTo(1);
     }
 
+    // The relinked offer was stored long ago, but the other process evaluated it recently (as an ingestion would after
+    // linking it), so it stays with every row of both processes.
+    @Test
+    void cleanup_oldOffersWithAndWithoutRecentEvaluations_deletesOnlyThoseNotEvaluatedWithinRetentionWithTheirRows()
+            throws Exception {
+        String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
+        String otherToken = bearer(registerAndLogin(mockMvc, OTHER_EMAIL, PASSWORD));
+        Process process = processWithConfiguration(token, "Java roles");
+        Process otherProcess = processWithConfiguration(otherToken, "Frontend roles");
+        Long cvId = insertCv(process);
+        Long otherCvId = insertCv(otherProcess);
+        Long oldOffer = insertEvaluatedOffer(process, 70, NOW.minus(400, ChronoUnit.DAYS));
+        insertEvaluation(otherProcess, oldOffer, 60, NOW.minus(366, ChronoUnit.DAYS));
+        insertFavourite(process, oldOffer);
+        insertAnalysis(process, oldOffer, cvId);
+        Long relinkedOffer = insertEvaluatedOffer(process, 75, NOW.minus(400, ChronoUnit.DAYS));
+        insertEvaluation(otherProcess, relinkedOffer, 85, NOW);
+        insertFavourite(otherProcess, relinkedOffer);
+        insertAnalysis(otherProcess, relinkedOffer, otherCvId);
+        Long recentOffer = insertEvaluatedOffer(process, 80, NOW);
+        insertEvaluation(otherProcess, recentOffer, 65, NOW);
+        insertFavourite(process, recentOffer);
+        insertAnalysis(process, recentOffer, cvId);
+        Long offerWithoutEvaluations = persistOffer(jdbcTemplate);
+        setStoredAt(oldOffer, NOW.minus(400, ChronoUnit.DAYS));
+        setStoredAt(relinkedOffer, NOW.minus(400, ChronoUnit.DAYS));
+        setStoredAt(recentOffer, NOW.minus(364, ChronoUnit.DAYS));
+        setStoredAt(offerWithoutEvaluations, NOW.minus(366, ChronoUnit.DAYS));
+
+        cleanupJob().runCleanup();
+
+        assertThat(jdbcTemplate.queryForList("select id from offer", Long.class))
+                .containsExactlyInAnyOrder(relinkedOffer, recentOffer);
+        assertThat(offerIdsOf("search_process_offer", process)).containsExactlyInAnyOrder(relinkedOffer, recentOffer);
+        assertThat(offerIdsOf("search_process_offer", otherProcess))
+                .containsExactlyInAnyOrder(relinkedOffer, recentOffer);
+        assertThat(offerIdsOf("favourite_offer", process)).containsExactly(recentOffer);
+        assertThat(offerIdsOf("favourite_offer", otherProcess)).containsExactly(relinkedOffer);
+        assertThat(offerIdsOf("analysis", process)).containsExactly(recentOffer);
+        assertThat(offerIdsOf("analysis", otherProcess)).containsExactly(relinkedOffer);
+        assertThat(countRows("user_account")).isEqualTo(2);
+        assertThat(countRows("search_process")).isEqualTo(2);
+        assertThat(countRows("configuration")).isEqualTo(2);
+        assertThat(countRows("cv")).isEqualTo(2);
+        listOffers(token, process, "")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(2))
+                .andExpect(jsonPath("$.totalElements").value(2));
+    }
+
     /**
      * A process of the token's user whose current configuration is a new one with that name. The process and the
      * assignment go through the real endpoints; the configuration is inserted with SQL, since creating it is covered
@@ -314,6 +378,43 @@ class OfferFlowIntegrationTest {
 
     private String offerPath(Process process, Long offerId) {
         return "/search-processes/" + process.publicId() + "/offers/" + offerPublicId(offerId);
+    }
+
+    /**
+     * The cleanup job does not exist in the test profile, so it is built with the context's service and clock. A
+     * batch size of 1 makes the run take several batches.
+     */
+    private OfferCleanupScheduler cleanupJob() {
+        return new OfferCleanupScheduler(offerCleanupService,
+                new OfferCleanupProperties(true, "0 0 4 * * *", RETENTION, 1), clock);
+    }
+
+    // Overwrites the created_at that persistOffer set to now().
+    private void setStoredAt(Long offerId, Instant storedAt) {
+        jdbcTemplate.update("update offer set created_at = ? where id = ?", storedAt.atOffset(ZoneOffset.UTC),
+                offerId);
+    }
+
+    // Inserted with SQL so this module's tests don't depend on the cv module's internals.
+    private Long insertCv(Process process) {
+        Long userId = jdbcTemplate.queryForObject("select user_account_id from search_process where id = ?",
+                Long.class, process.id());
+        return jdbcTemplate.queryForObject("""
+                insert into cv (public_id, file_name, content, storage_key, user_account_id, created_at)
+                values (?, 'cv.pdf', 'Jane Doe', ?, ?, now())
+                returning id""", Long.class, UUID.randomUUID(), UUID.randomUUID().toString(), userId);
+    }
+
+    // Inserted with SQL so this module's tests don't depend on the analysis module's Analysis entity.
+    private void insertAnalysis(Process process, Long offerId, Long cvId) {
+        jdbcTemplate.update("""
+                insert into analysis (search_process_id, offer_id, configuration_id, cv_id, result, created_at)
+                values (?, ?, ?, ?, '{}'::jsonb, now())""", process.id(), offerId, process.configurationId(), cvId);
+    }
+
+    private List<Long> offerIdsOf(String table, Process process) {
+        return jdbcTemplate.queryForList("select offer_id from " + table + " where search_process_id = ?",
+                Long.class, process.id());
     }
 
     private long countRows(String table) {

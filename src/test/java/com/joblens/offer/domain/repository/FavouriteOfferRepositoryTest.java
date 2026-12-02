@@ -164,6 +164,29 @@ class FavouriteOfferRepositoryTest {
         assertThat(countWhere(entityManager, "offer", "id", otherOfferId)).isEqualTo(1);
     }
 
+    // deleteAllByOfferIds
+
+    @Test
+    void deleteAllByOfferIds_favouritesOfSeveralOffersAndProcesses_deletesThoseOffersFavouritesInEveryProcess() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long backendProcess = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long frontendProcess = persistSearchProcess(entityManager, owner, "Frontend jobs");
+        Long offerId = persistOffer().getId();
+        Long otherOfferId = persistOffer().getId();
+        Long keptOfferId = persistOffer().getId();
+        entityManager.persistAndFlush(new FavouriteOffer(backendProcess, offerId));
+        entityManager.persistAndFlush(new FavouriteOffer(frontendProcess, offerId));
+        entityManager.persistAndFlush(new FavouriteOffer(backendProcess, otherOfferId));
+        entityManager.persistAndFlush(new FavouriteOffer(backendProcess, keptOfferId));
+        entityManager.persistAndFlush(new FavouriteOffer(frontendProcess, keptOfferId));
+
+        favouriteOfferRepository.deleteAllByOfferIds(List.of(offerId, otherOfferId));
+
+        assertThat(countWhere(entityManager, "favourite_offer", "offer_id", offerId)).isZero();
+        assertThat(countWhere(entityManager, "favourite_offer", "offer_id", otherOfferId)).isZero();
+        assertThat(countWhere(entityManager, "favourite_offer", "offer_id", keptOfferId)).isEqualTo(2);
+    }
+
     private long countFavouritesInDatabase(Long searchProcessId) {
         return countWhere(entityManager, "favourite_offer", "search_process_id", searchProcessId);
     }

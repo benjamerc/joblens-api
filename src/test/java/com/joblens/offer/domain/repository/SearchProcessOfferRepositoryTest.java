@@ -1054,6 +1054,33 @@ class SearchProcessOfferRepositoryTest {
         assertThat(countWhere(entityManager, "offer", "id", reactOffer.getId())).isEqualTo(1);
     }
 
+    // deleteAllByOfferIds
+
+    @Test
+    void deleteAllByOfferIds_rowsOfSeveralOffersAndProcesses_deletesThoseOffersRowsInEveryProcessAndConfiguration() {
+        Long owner = persistUser(entityManager, "owner@example.com");
+        Long backendProcess = persistSearchProcess(entityManager, owner, "Backend jobs");
+        Long frontendProcess = persistSearchProcess(entityManager, owner, "Frontend jobs");
+        Long backendConfigurationId = persistConfiguration(backendProcess);
+        Long olderBackendConfigurationId = persistConfiguration(backendProcess);
+        Long frontendConfigurationId = persistConfiguration(frontendProcess);
+        Offer javaOffer = persistOffer("Java developer");
+        Offer reactOffer = persistOffer("React developer");
+        Offer keptOffer = persistOffer("Go developer");
+        persistSearchProcessOffer(backendProcess, javaOffer.getId(), backendConfigurationId, SCORE);
+        persistSearchProcessOffer(backendProcess, javaOffer.getId(), olderBackendConfigurationId, SCORE);
+        persistSearchProcessOffer(frontendProcess, javaOffer.getId(), frontendConfigurationId, SCORE);
+        persistSearchProcessOffer(frontendProcess, reactOffer.getId(), frontendConfigurationId, SCORE);
+        persistSearchProcessOffer(backendProcess, keptOffer.getId(), backendConfigurationId, SCORE);
+        persistSearchProcessOffer(frontendProcess, keptOffer.getId(), frontendConfigurationId, SCORE);
+
+        searchProcessOfferRepository.deleteAllByOfferIds(List.of(javaOffer.getId(), reactOffer.getId()));
+
+        assertThat(countWhere(entityManager, "search_process_offer", "offer_id", javaOffer.getId())).isZero();
+        assertThat(countWhere(entityManager, "search_process_offer", "offer_id", reactOffer.getId())).isZero();
+        assertThat(countWhere(entityManager, "search_process_offer", "offer_id", keptOffer.getId())).isEqualTo(2);
+    }
+
     private static List<String> sqlStates(Throwable exception) {
         List<String> states = new ArrayList<>();
         for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
