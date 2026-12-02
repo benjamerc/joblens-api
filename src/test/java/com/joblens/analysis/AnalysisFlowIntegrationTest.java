@@ -27,6 +27,8 @@ import static com.joblens.support.ApiErrorAssertions.expectError;
 import static com.joblens.support.AuthFlowRequests.bearer;
 import static com.joblens.support.AuthFlowRequests.deleteAccount;
 import static com.joblens.support.AuthFlowRequests.registerAndLogin;
+import static com.joblens.support.SearchProcessFlowRequests.assignConfiguration;
+import static com.joblens.support.SearchProcessFlowRequests.createSearchProcess;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -223,14 +225,7 @@ class AnalysisFlowIntegrationTest {
      * uploading a PDF or running an ingestion is not what these tests are about.
      */
     private AnalysableProcess analysableProcess(String token) throws Exception {
-        String searchProcessPublicId = publicIdFrom(mockMvc.perform(post("/search-processes")
-                        .header(HttpHeaders.AUTHORIZATION, token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"name": "Backend jobs"}
-                                """))
-                .andExpect(status().isCreated())
-                .andReturn());
+        String searchProcessPublicId = createSearchProcess(mockMvc, token, "Backend jobs").toString();
         String configurationPublicId = publicIdFrom(mockMvc.perform(
                         post("/search-processes/{searchProcessPublicId}/configurations", searchProcessPublicId)
                                 .header(HttpHeaders.AUTHORIZATION, token)
@@ -240,9 +235,8 @@ class AnalysisFlowIntegrationTest {
                                         """))
                 .andExpect(status().isCreated())
                 .andReturn());
-        mockMvc.perform(put("/search-processes/{publicId}/configuration/{configurationPublicId}",
-                        searchProcessPublicId, configurationPublicId)
-                        .header(HttpHeaders.AUTHORIZATION, token))
+        assignConfiguration(mockMvc, token, UUID.fromString(searchProcessPublicId),
+                UUID.fromString(configurationPublicId))
                 .andExpect(status().isOk());
         Long userId = jdbcTemplate.queryForObject("""
                 select user_account_id from search_process where public_id = ?::uuid""",

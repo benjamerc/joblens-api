@@ -16,14 +16,16 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.UUID;
 
 import static com.joblens.support.ApiErrorAssertions.expectError;
 import static com.joblens.support.AuthFlowRequests.bearer;
 import static com.joblens.support.AuthFlowRequests.registerAndLogin;
+import static com.joblens.support.SearchProcessFlowRequests.assignConfiguration;
+import static com.joblens.support.SearchProcessFlowRequests.createSearchProcess;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -59,8 +61,8 @@ class ConfigurationFlowIntegrationTest {
     @Test
     void create_ownProcess_returns201AndPersistsNormalizedRowLinkedToProcess() throws Exception {
         String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
-        createProcess(token);
-        String processPublicId = createProcess(token);
+        createSearchProcess(mockMvc, token, "Backend jobs");
+        String processPublicId = createSearchProcess(mockMvc, token, "Backend jobs").toString();
 
         MvcResult result = postConfiguration(token, processPublicId, """
                 {"name": "  Java roles  ", "jobPosition": "  Backend developer  ", "description": "   ",
@@ -99,7 +101,8 @@ class ConfigurationFlowIntegrationTest {
 
     @Test
     void create_otherUsersProcess_returns404SearchProcessNotFoundAndStoresNothing() throws Exception {
-        String processPublicId = createProcess(bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD)));
+        String processPublicId = createSearchProcess(mockMvc, bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD)),
+                "Backend jobs").toString();
         String otherToken = bearer(registerAndLogin(mockMvc, OTHER_EMAIL, PASSWORD));
 
         expectError(postConfiguration(otherToken, processPublicId, CONFIGURATION_JSON), 404,
@@ -112,16 +115,14 @@ class ConfigurationFlowIntegrationTest {
     @Test
     void assignConfiguration_secondConfiguration_pointsProcessToItAndKeepsFirstAsHistory() throws Exception {
         String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
-        String processPublicId = createProcess(token);
+        String processPublicId = createSearchProcess(mockMvc, token, "Backend jobs").toString();
         String first = publicIdFrom(postConfiguration(token, processPublicId, CONFIGURATION_JSON).andReturn());
         String second = publicIdFrom(postConfiguration(token, processPublicId, CONFIGURATION_JSON).andReturn());
 
-        mockMvc.perform(put("/search-processes/{publicId}/configuration/{configurationPublicId}", processPublicId, first)
-                        .header(HttpHeaders.AUTHORIZATION, token))
+        assignConfiguration(mockMvc, token, UUID.fromString(processPublicId), UUID.fromString(first))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentConfigurationPublicId").value(first));
-        mockMvc.perform(put("/search-processes/{publicId}/configuration/{configurationPublicId}", processPublicId, second)
-                        .header(HttpHeaders.AUTHORIZATION, token))
+        assignConfiguration(mockMvc, token, UUID.fromString(processPublicId), UUID.fromString(second))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentConfigurationPublicId").value(second));
 
@@ -131,16 +132,6 @@ class ConfigurationFlowIntegrationTest {
         assertThat(countConfigurations()).isEqualTo(2);
     }
 
-    private String createProcess(String token) throws Exception {
-        return publicIdFrom(mockMvc.perform(post("/search-processes")
-                        .header(HttpHeaders.AUTHORIZATION, token)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"name": "Backend jobs"}
-                                """))
-                .andExpect(status().isCreated())
-                .andReturn());
-    }
 
     private ResultActions postConfiguration(String token, String processPublicId, String body) throws Exception {
         return mockMvc.perform(post("/search-processes/{searchProcessPublicId}/configurations", processPublicId)
