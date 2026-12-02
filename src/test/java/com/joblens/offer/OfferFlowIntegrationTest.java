@@ -17,7 +17,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
@@ -26,6 +25,8 @@ import static com.joblens.support.AuthFlowRequests.bearer;
 import static com.joblens.support.AuthFlowRequests.registerAndLogin;
 import static com.joblens.support.SearchProcessFlowRequests.assignConfiguration;
 import static com.joblens.support.SearchProcessFlowRequests.createSearchProcess;
+import static com.joblens.support.SqlFixtures.persistEvaluation;
+import static com.joblens.support.SqlFixtures.persistOffer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -259,22 +260,13 @@ class OfferFlowIntegrationTest {
 
     // Inserted with SQL so this module's flow tests don't depend on an ingestion run.
     private Long insertEvaluatedOffer(Process process, int score, Instant receivedAt) {
-        Long offerId = jdbcTemplate.queryForObject("""
-                insert into offer (public_id, title, description, url, technologies, work_mode, job_platform,
-                                   advertiser, publication_date, created_at)
-                values (?, 'Backend developer', 'Java and Spring', ?, 'Java, Spring', 'REMOTE', 'GET_ON_BOARD',
-                        'Acme', now(), now())
-                returning id""", Long.class, UUID.randomUUID(), "https://example.com/jobs/" + UUID.randomUUID());
+        Long offerId = persistOffer(jdbcTemplate);
         insertEvaluation(process, offerId, score, receivedAt);
         return offerId;
     }
 
     private void insertEvaluation(Process process, Long offerId, int score, Instant receivedAt) {
-        jdbcTemplate.update("""
-                insert into search_process_offer (search_process_id, offer_id, configuration_id, score,
-                                                  justification, created_at)
-                values (?, ?, ?, ?, 'Buen encaje', ?)""",
-                process.id(), offerId, process.configurationId(), score, receivedAt.atOffset(ZoneOffset.UTC));
+        persistEvaluation(jdbcTemplate, process.id(), offerId, process.configurationId(), score, receivedAt);
     }
 
     private void insertFavourite(Process process, Long offerId) {

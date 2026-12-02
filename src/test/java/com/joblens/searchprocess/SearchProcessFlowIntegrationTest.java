@@ -32,6 +32,8 @@ import static com.joblens.support.AuthFlowRequests.registerAndLogin;
 import static com.joblens.support.SearchProcessFlowRequests.assignConfiguration;
 import static com.joblens.support.SearchProcessFlowRequests.createSearchProcess;
 import static com.joblens.support.SearchProcessFlowRequests.postSearchProcess;
+import static com.joblens.support.SqlFixtures.persistEvaluation;
+import static com.joblens.support.SqlFixtures.persistOffer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -377,7 +379,7 @@ class SearchProcessFlowIntegrationTest {
         UUID deleted = createSearchProcess(mockMvc, token, NAME);
         UUID sibling = createSearchProcess(mockMvc, token, "Frontend jobs");
         UUID foreign = searchProcessService.create(insertUser("other@example.com"), NAME, null).publicId();
-        Long offerId = insertOffer();
+        Long offerId = persistOffer(jdbcTemplate);
         insertEvaluationAndFavourite(deleted, offerId);
         insertEvaluationAndFavourite(sibling, offerId);
         insertEvaluationAndFavourite(foreign, offerId);
@@ -400,7 +402,7 @@ class SearchProcessFlowIntegrationTest {
         Long cvId = insertCv(userByEmail(EMAIL).id());
         linkCv(publicId, cvId);
         UUID foreign = searchProcessService.create(insertUser("other@example.com"), NAME, null).publicId();
-        Long offerId = insertOffer();
+        Long offerId = persistOffer(jdbcTemplate);
         Long configurationId = insertEvaluationAndFavourite(publicId, offerId);
         insertEvaluationAndFavourite(foreign, offerId);
         insertAnalysis(processId(publicId), offerId, configurationId, cvId);
@@ -423,24 +425,12 @@ class SearchProcessFlowIntegrationTest {
     }
 
     // Inserted with SQL so this module's tests don't depend on the offer module's internals.
-    private Long insertOffer() {
-        return jdbcTemplate.queryForObject("""
-                insert into offer (public_id, title, description, url, technologies, work_mode, job_platform,
-                                   advertiser, publication_date, created_at)
-                values (?, 'Backend developer', 'Java and Spring', ?, 'Java, Spring', 'REMOTE', 'GET_ON_BOARD',
-                        'Acme', now(), now())
-                returning id""", Long.class, UUID.randomUUID(), "https://example.com/jobs/" + UUID.randomUUID());
-    }
-
     // An evaluation under a new configuration of the process, plus a favourite. Returns the configuration id.
     private Long insertEvaluationAndFavourite(UUID searchProcessPublicId, Long offerId) {
         Long searchProcessId = processId(searchProcessPublicId);
         Long configurationId = jdbcTemplate.queryForObject("select id from configuration where public_id = ?",
                 Long.class, insertConfiguration(searchProcessPublicId));
-        jdbcTemplate.update("""
-                insert into search_process_offer (search_process_id, offer_id, configuration_id, score,
-                                                  justification, created_at)
-                values (?, ?, ?, 80, 'Buen encaje', now())""", searchProcessId, offerId, configurationId);
+        persistEvaluation(jdbcTemplate, searchProcessId, offerId, configurationId, 80, Instant.now());
         jdbcTemplate.update("""
                 insert into favourite_offer (search_process_id, offer_id, created_at)
                 values (?, ?, now())""", searchProcessId, offerId);

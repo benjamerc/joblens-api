@@ -29,6 +29,8 @@ import static com.joblens.support.AuthFlowRequests.deleteAccount;
 import static com.joblens.support.AuthFlowRequests.registerAndLogin;
 import static com.joblens.support.SearchProcessFlowRequests.assignConfiguration;
 import static com.joblens.support.SearchProcessFlowRequests.createSearchProcess;
+import static com.joblens.support.SqlFixtures.persistEvaluation;
+import static com.joblens.support.SqlFixtures.persistOffer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -266,16 +268,8 @@ class AnalysisFlowIntegrationTest {
 
     // Inserted with SQL so this module's tests don't depend on the offer module's internals.
     private Long insertEvaluatedOffer(Long searchProcessId, Long configurationId) {
-        Long offerId = jdbcTemplate.queryForObject("""
-                insert into offer (public_id, title, description, url, technologies, work_mode, job_platform,
-                                   advertiser, publication_date, created_at)
-                values (?, 'Backend developer', 'Java and Spring', ?, 'Java, Spring', 'REMOTE', 'GET_ON_BOARD',
-                        'Acme', now(), now())
-                returning id""", Long.class, UUID.randomUUID(), "https://example.com/jobs/" + UUID.randomUUID());
-        jdbcTemplate.update("""
-                insert into search_process_offer (search_process_id, offer_id, configuration_id, score,
-                                                  justification, created_at)
-                values (?, ?, ?, 80, 'Buen encaje', now())""", searchProcessId, offerId, configurationId);
+        Long offerId = persistOffer(jdbcTemplate);
+        persistEvaluation(jdbcTemplate, searchProcessId, offerId, configurationId, 80, Instant.now());
         return offerId;
     }
 
