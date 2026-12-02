@@ -28,4 +28,8 @@ public interface AnalysisRepository extends JpaRepository<Analysis, AnalysisId> 
     @Modifying(flushAutomatically = true)
     @Query("delete from Analysis a where a.id.searchProcessId in :searchProcessIds")
     void deleteAllBySearchProcessIds(@Param("searchProcessIds") Collection<Long> searchProcessIds);
+
+    @Modifying(flushAutomatically = true)
+    @Query("delete from Analysis a where a.id.offerId in :offerIds")
+    void deleteAllByOfferIds(@Param("offerIds") Collection<Long> offerIds);
 }

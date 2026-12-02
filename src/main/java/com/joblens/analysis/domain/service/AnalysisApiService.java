@@ -25,4 +25,10 @@ public class AnalysisApiService implements AnalysisApi {
     public void deleteAllForSearchProcesses(Collection<Long> searchProcessIds) {
         analysisRepository.deleteAllBySearchProcessIds(searchProcessIds);
     }
+
+    @Override
+    @Transactional
+    public void deleteAllForOffers(Collection<Long> offerIds) {
+        analysisRepository.deleteAllByOfferIds(offerIds);
+    }
 }
