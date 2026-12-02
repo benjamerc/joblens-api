@@ -1,8 +1,12 @@
 package com.joblens.searchprocess;
 
+import com.jayway.jsonpath.JsonPath;
 import com.joblens.authentication.api.AuthenticatedUser;
+import com.joblens.searchprocess.api.SearchProcessActivated;
+import com.joblens.searchprocess.api.SearchProcessApi;
 import com.joblens.searchprocess.domain.entity.SearchProcessStatus;
 import com.joblens.searchprocess.domain.service.SearchProcessService;
+import com.joblens.searchprocess.infrastructure.SearchProcessProperties;
 import com.joblens.searchprocess.web.dto.response.SearchProcessResponse;
 import com.joblens.support.DatabaseCleaner;
 import com.joblens.support.FlowIntegrationTest;
@@ -13,7 +17,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -27,14 +34,19 @@ import static com.joblens.support.AuthFlowRequests.registerAndLogin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Not @Transactional on purpose: every service call commits, so the status and the
  * updatedAt generated at flush are read back from the database as they were persisted.
+ * Events are recorded so the ingestion trigger can be checked without the listener, which the
+ * test profile disables.
  */
 @FlowIntegrationTest
+@RecordApplicationEvents
 class SearchProcessFlowIntegrationTest {
 
     private static final String NAME = "Backend jobs";
@@ -51,6 +63,15 @@ class SearchProcessFlowIntegrationTest {
 
     @Autowired
     private SearchProcessService searchProcessService;
+
+    @Autowired
+    private SearchProcessApi searchProcessApi;
+
+    @Autowired
+    private SearchProcessProperties searchProcessProperties;
+
+    @Autowired
+    private ApplicationEvents applicationEvents;
 
     @Autowired
     private DatabaseCleaner databaseCleaner;
@@ -239,6 +260,222 @@ class SearchProcessFlowIntegrationTest {
         assertThat(countRows("search_process")).isZero();
         assertThat(countRows("configuration")).isZero();
         assertThat(countRows("cv")).isZero();
+    }
+
+    @Test
+    void createAndList_viaHttp_persistsProcessOwnedByUserAndListsOnlyOwnProcesses() throws Exception {
+        String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
+        searchProcessService.create(insertUser("other@example.com"), "Frontend jobs", null);
+
+        UUID publicId = createProcess(token, "  " + NAME + "  ");
+
+        assertThat(storedName(publicId)).isEqualTo(NAME);
+        assertThat(storedStatus(publicId)).isEqualTo("ACTIVE");
+        assertThat(jdbcTemplate.queryForObject(
+                "select user_account_id from search_process where public_id = ?", Long.class, publicId))
+                .isEqualTo(userByEmail(EMAIL).id());
+        mockMvc.perform(get("/search-processes").header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].publicId").value(publicId.toString()));
+    }
+
+    @Test
+    void create_userAtProcessLimit_returns409SearchProcessLimitReachedAndStoresNothing() throws Exception {
+        String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
+        for (int i = 0; i < searchProcessProperties.maxPerUser(); i++) {
+            createProcess(token, NAME);
+        }
+
+        expectError(postProcess(token, NAME), 409, "SEARCH_PROCESS_LIMIT_REACHED",
+                "You have reached the maximum number of search processes allowed", "/search-processes");
+
+        assertThat(countRows("search_process")).isEqualTo(searchProcessProperties.maxPerUser());
+    }
+
+    @Test
+    void assignCvAndConfiguration_ownResources_persistsBothAndReturnsThemFromGet() throws Exception {
+        String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
+        UUID publicId = createProcess(token, NAME);
+        Long cvId = insertCv(userByEmail(EMAIL).id());
+        UUID cvPublicId = jdbcTemplate.queryForObject("select public_id from cv where id = ?", UUID.class, cvId);
+        UUID configurationPublicId = insertConfiguration(publicId);
+
+        mockMvc.perform(put("/search-processes/{publicId}/cv/{cvPublicId}", publicId, cvPublicId)
+                        .header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cvPublicId").value(cvPublicId.toString()));
+        mockMvc.perform(put("/search-processes/{publicId}/configuration/{configurationPublicId}",
+                        publicId, configurationPublicId)
+                        .header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentConfigurationPublicId").value(configurationPublicId.toString()))
+                .andExpect(jsonPath("$.cvPublicId").value(cvPublicId.toString()));
+
+        assertThat(storedCvId(publicId)).isEqualTo(cvId);
+        mockMvc.perform(get("/search-processes/{publicId}", publicId).header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.currentConfigurationPublicId").value(configurationPublicId.toString()))
+                .andExpect(jsonPath("$.cvPublicId").value(cvPublicId.toString()));
+    }
+
+    @Test
+    void assignConfiguration_firstThenAnother_publishesSearchProcessActivatedOnlyForTheFirst() throws Exception {
+        String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
+        UUID publicId = createProcess(token, NAME);
+        UUID first = insertConfiguration(publicId);
+        UUID second = insertConfiguration(publicId);
+
+        putConfiguration(token, publicId, first).andExpect(status().isOk());
+        putConfiguration(token, publicId, second).andExpect(status().isOk());
+
+        assertThat(applicationEvents.stream(SearchProcessActivated.class))
+                .containsExactly(new SearchProcessActivated(processId(publicId), userByEmail(EMAIL).id()));
+    }
+
+    @Test
+    void pause_activeProcessWithConfiguration_leavesItOutOfTheProcessesToIngest() throws Exception {
+        String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
+        UUID paused = createProcess(token, NAME);
+        UUID active = createProcess(token, "Frontend jobs");
+        linkCurrentConfiguration(paused, insertConfiguration(paused));
+
+        mockMvc.perform(post("/search-processes/{publicId}/pause", paused).header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PAUSED"));
+
+        assertThat(searchProcessApi.findActiveProcessIds()).containsExactly(processId(active));
+        assertThat(searchProcessApi.findCurrentStateById(processId(paused)))
+                .hasValueSatisfying(state -> assertThat(state.active()).isFalse());
+    }
+
+    @Test
+    void resume_pausedProcess_persistsActiveStatusAndAddsItBackToTheProcessesToIngest() throws Exception {
+        String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
+        UUID publicId = createProcess(token, NAME);
+        linkCurrentConfiguration(publicId, insertConfiguration(publicId));
+        Long configurationId = storedCurrentConfigurationId(publicId);
+        mockMvc.perform(post("/search-processes/{publicId}/pause", publicId).header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/search-processes/{publicId}/resume", publicId).header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACTIVE"));
+
+        assertThat(storedStatus(publicId)).isEqualTo("ACTIVE");
+        assertThat(searchProcessApi.findActiveProcessIds()).containsExactly(processId(publicId));
+        assertThat(searchProcessApi.findCurrentStateById(processId(publicId)))
+                .hasValueSatisfying(state -> {
+                    assertThat(state.active()).isTrue();
+                    assertThat(state.currentConfigurationId()).isEqualTo(configurationId);
+                });
+    }
+
+    @Test
+    void delete_processWithEvaluatedAndFavouriteOffer_removesItsRowsAndKeepsSharedOfferAndOtherProcesses()
+            throws Exception {
+        String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
+        UUID deleted = createProcess(token, NAME);
+        UUID sibling = createProcess(token, "Frontend jobs");
+        UUID foreign = searchProcessService.create(insertUser("other@example.com"), NAME, null).publicId();
+        Long offerId = insertOffer();
+        insertEvaluationAndFavourite(deleted, offerId);
+        insertEvaluationAndFavourite(sibling, offerId);
+        insertEvaluationAndFavourite(foreign, offerId);
+
+        mockMvc.perform(delete("/search-processes/{publicId}", deleted).header(HttpHeaders.AUTHORIZATION, token))
+                .andExpect(status().isNoContent());
+
+        assertThat(jdbcTemplate.queryForList("select search_process_id from search_process_offer", Long.class))
+                .containsExactlyInAnyOrder(processId(sibling), processId(foreign));
+        assertThat(jdbcTemplate.queryForList("select search_process_id from favourite_offer", Long.class))
+                .containsExactlyInAnyOrder(processId(sibling), processId(foreign));
+        assertThat(jdbcTemplate.queryForList("select id from offer", Long.class)).containsExactly(offerId);
+    }
+
+    @Test
+    void deleteAccount_userWithEvaluatedFavouriteAndAnalysedOffer_deletesItsRowsAndKeepsOtherUsersAndSharedOffer()
+            throws Exception {
+        String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
+        UUID publicId = createProcess(token, NAME);
+        Long cvId = insertCv(userByEmail(EMAIL).id());
+        linkCv(publicId, cvId);
+        UUID foreign = searchProcessService.create(insertUser("other@example.com"), NAME, null).publicId();
+        Long offerId = insertOffer();
+        Long configurationId = insertEvaluationAndFavourite(publicId, offerId);
+        insertEvaluationAndFavourite(foreign, offerId);
+        insertAnalysis(processId(publicId), offerId, configurationId, cvId);
+        Long foreignId = processId(foreign);
+
+        deleteAccount(mockMvc, token, PASSWORD).andExpect(status().isNoContent());
+
+        assertThat(jdbcTemplate.queryForList("select public_id from search_process", UUID.class))
+                .containsExactly(foreign);
+        assertThat(jdbcTemplate.queryForList("select search_process_id from search_process_offer", Long.class))
+                .containsExactly(foreignId);
+        assertThat(jdbcTemplate.queryForList("select search_process_id from favourite_offer", Long.class))
+                .containsExactly(foreignId);
+        assertThat(countRows("analysis")).isZero();
+        assertThat(jdbcTemplate.queryForList("select id from offer", Long.class)).containsExactly(offerId);
+    }
+
+    private UUID createProcess(String token, String name) throws Exception {
+        String publicId = JsonPath.read(postProcess(token, name)
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString(), "$.publicId");
+        return UUID.fromString(publicId);
+    }
+
+    private ResultActions postProcess(String token, String name) throws Exception {
+        return mockMvc.perform(post("/search-processes")
+                .header(HttpHeaders.AUTHORIZATION, token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"name": "%s"}
+                        """.formatted(name)));
+    }
+
+    private ResultActions putConfiguration(String token, UUID publicId, UUID configurationPublicId)
+            throws Exception {
+        return mockMvc.perform(put("/search-processes/{publicId}/configuration/{configurationPublicId}",
+                publicId, configurationPublicId)
+                .header(HttpHeaders.AUTHORIZATION, token));
+    }
+
+    private Long processId(UUID publicId) {
+        return jdbcTemplate.queryForObject("select id from search_process where public_id = ?", Long.class, publicId);
+    }
+
+    // Inserted with SQL so this module's tests don't depend on the offer module's internals.
+    private Long insertOffer() {
+        return jdbcTemplate.queryForObject("""
+                insert into offer (public_id, title, description, url, technologies, work_mode, job_platform,
+                                   advertiser, publication_date, created_at)
+                values (?, 'Backend developer', 'Java and Spring', ?, 'Java, Spring', 'REMOTE', 'GET_ON_BOARD',
+                        'Acme', now(), now())
+                returning id""", Long.class, UUID.randomUUID(), "https://example.com/jobs/" + UUID.randomUUID());
+    }
+
+    // An evaluation under a new configuration of the process, plus a favourite. Returns the configuration id.
+    private Long insertEvaluationAndFavourite(UUID searchProcessPublicId, Long offerId) {
+        Long searchProcessId = processId(searchProcessPublicId);
+        Long configurationId = jdbcTemplate.queryForObject("select id from configuration where public_id = ?",
+                Long.class, insertConfiguration(searchProcessPublicId));
+        jdbcTemplate.update("""
+                insert into search_process_offer (search_process_id, offer_id, configuration_id, score,
+                                                  justification, created_at)
+                values (?, ?, ?, 80, 'Buen encaje', now())""", searchProcessId, offerId, configurationId);
+        jdbcTemplate.update("""
+                insert into favourite_offer (search_process_id, offer_id, created_at)
+                values (?, ?, now())""", searchProcessId, offerId);
+        return configurationId;
+    }
+
+    // Inserted with SQL so this module's tests don't depend on the analysis module's internals.
+    private void insertAnalysis(Long searchProcessId, Long offerId, Long configurationId, Long cvId) {
+        jdbcTemplate.update("""
+                insert into analysis (search_process_id, offer_id, configuration_id, cv_id, result, created_at)
+                values (?, ?, ?, ?, '{}'::jsonb, now())""", searchProcessId, offerId, configurationId, cvId);
     }
 
     private AuthenticatedUser userByEmail(String email) {
