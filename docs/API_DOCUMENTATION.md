@@ -1129,7 +1129,186 @@ curl -X DELETE $BASE_URL/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d \
 
 ## 5. Configurations
 
-(Pending)
+### 5.1 Create a configuration
+
+| Attribute | Detail |
+|---|---|
+| URL | `/search-processes/{searchProcessPublicId}/configurations` |
+| Method | `POST` |
+| Description | Creates a configuration in one search process of the authenticated user. |
+| Access | Authenticated |
+| Headers | `Authorization: Bearer {access_token}`, `Content-Type: application/json` |
+
+#### Path params
+
+| Name | Type | Description |
+|---|---|---|
+| `searchProcessPublicId` | string (UUID) | Identifier of the search process, from a `SearchProcessResponse`. |
+
+#### Request body
+
+| Field | Type | Required | Validation | Example |
+|---|---|---|---|---|
+| `name` | string | Yes | Not blank; at most 255 characters, counting leading and trailing whitespace | `"Java backend in Madrid"` |
+| `description` | string | No | At most 2000 characters, counting leading and trailing whitespace | `"Mid-level backend roles with Java"` |
+| `jobPosition` | string | Yes | Not blank; at most 255 characters, counting leading and trailing whitespace | `"Backend developer"` |
+| `excludedKeywords` | string | No | Items separated by commas; at most 2000 characters, counting leading and trailing whitespace | `"PHP, .NET"` |
+| `technologies` | string | No | Items separated by commas; at most 2000 characters, counting leading and trailing whitespace | `"Java, Spring Boot, PostgreSQL"` |
+| `experience` | string | No | At most 100 characters, counting leading and trailing whitespace | `"3 years"` |
+| `location` | string | No | At most 255 characters, counting leading and trailing whitespace | `"Madrid, Spain"` |
+| `workMode` | string | No | A [Configuration work mode](#configuration-work-mode) value | `"HYBRID"` |
+
+```json
+{
+  "name": "Java backend in Madrid",
+  "description": "Mid-level backend roles with Java",
+  "jobPosition": "Backend developer",
+  "excludedKeywords": "PHP, .NET",
+  "technologies": "Java, Spring Boot, PostgreSQL",
+  "experience": "3 years",
+  "location": "Madrid, Spain",
+  "workMode": "HYBRID"
+}
+```
+
+#### Response `201 Created`
+
+Returns a `ConfigurationResponse` (see [A.2](#configurationresponse)).
+
+```json
+{
+  "publicId": "c4e2a7b9-1f3d-4b6a-8e5c-2d9f7a1b3c58",
+  "name": "Java backend in Madrid",
+  "description": "Mid-level backend roles with Java",
+  "jobPosition": "Backend developer",
+  "excludedKeywords": "PHP, .NET",
+  "technologies": "Java, Spring Boot, PostgreSQL",
+  "experience": "3 years",
+  "location": "Madrid, Spain",
+  "workMode": "HYBRID",
+  "createdAt": "2026-12-03T14:19:27.583041Z"
+}
+```
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | A field breaks a rule in the Validation column of the request body. |
+| 404 | `SEARCH_PROCESS_NOT_FOUND` | No search process of the authenticated user has this `searchProcessPublicId` (see [0.7](#07-access-levels)). |
+
+#### curl example
+
+```bash
+curl -X POST $BASE_URL/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/configurations \
+  -H "Authorization: Bearer {access_token}" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Java backend in Madrid", "description": "Mid-level backend roles with Java", "jobPosition": "Backend developer", "excludedKeywords": "PHP, .NET", "technologies": "Java, Spring Boot, PostgreSQL", "experience": "3 years", "location": "Madrid, Spain", "workMode": "HYBRID"}'
+```
+
+#### Notes
+
+- The new configuration does not become the current configuration of the search process; see [4.8](#48-set-the-current-configuration).
+
+### 5.2 List configurations
+
+| Attribute | Detail |
+|---|---|
+| URL | `/search-processes/{searchProcessPublicId}/configurations` |
+| Method | `GET` |
+| Description | Returns all the configurations of one search process of the authenticated user, newest first. |
+| Access | Authenticated |
+| Headers | `Authorization: Bearer {access_token}` |
+
+#### Path params
+
+| Name | Type | Description |
+|---|---|---|
+| `searchProcessPublicId` | string (UUID) | Identifier of the search process, from a `SearchProcessResponse`. |
+
+#### Response `200 OK`
+
+Returns an array of `ConfigurationResponse` (see [A.2](#configurationresponse)). The array is empty when the search process has no configurations.
+
+```json
+[
+  {
+    "publicId": "c4e2a7b9-1f3d-4b6a-8e5c-2d9f7a1b3c58",
+    "name": "Java backend in Madrid",
+    "description": "Mid-level backend roles with Java",
+    "jobPosition": "Backend developer",
+    "excludedKeywords": "PHP, .NET",
+    "technologies": "Java, Spring Boot, PostgreSQL",
+    "experience": "3 years",
+    "location": "Madrid, Spain",
+    "workMode": "HYBRID",
+    "createdAt": "2026-12-03T14:19:27.583041Z"
+  }
+]
+```
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 404 | `SEARCH_PROCESS_NOT_FOUND` | No search process of the authenticated user has this `searchProcessPublicId` (see [0.7](#07-access-levels)). |
+
+#### curl example
+
+```bash
+curl -X GET $BASE_URL/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/configurations \
+  -H "Authorization: Bearer {access_token}"
+```
+
+### 5.3 Get a configuration
+
+| Attribute | Detail |
+|---|---|
+| URL | `/search-processes/{searchProcessPublicId}/configurations/{configurationPublicId}` |
+| Method | `GET` |
+| Description | Returns one configuration of one search process of the authenticated user. |
+| Access | Authenticated |
+| Headers | `Authorization: Bearer {access_token}` |
+
+#### Path params
+
+| Name | Type | Description |
+|---|---|---|
+| `searchProcessPublicId` | string (UUID) | Identifier of the search process, from a `SearchProcessResponse`. |
+| `configurationPublicId` | string (UUID) | Identifier of the configuration, from a `ConfigurationResponse`. |
+
+#### Response `200 OK`
+
+Returns a `ConfigurationResponse` (see [A.2](#configurationresponse)).
+
+```json
+{
+  "publicId": "c4e2a7b9-1f3d-4b6a-8e5c-2d9f7a1b3c58",
+  "name": "Java backend in Madrid",
+  "description": "Mid-level backend roles with Java",
+  "jobPosition": "Backend developer",
+  "excludedKeywords": "PHP, .NET",
+  "technologies": "Java, Spring Boot, PostgreSQL",
+  "experience": "3 years",
+  "location": "Madrid, Spain",
+  "workMode": "HYBRID",
+  "createdAt": "2026-12-03T14:19:27.583041Z"
+}
+```
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 404 | `SEARCH_PROCESS_NOT_FOUND` | No search process of the authenticated user has this `searchProcessPublicId` (see [0.7](#07-access-levels)). |
+| 404 | `CONFIGURATION_NOT_FOUND` | No configuration of this search process has this `configurationPublicId` (see [0.7](#07-access-levels)). |
+
+#### curl example
+
+```bash
+curl -X GET $BASE_URL/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/configurations/c4e2a7b9-1f3d-4b6a-8e5c-2d9f7a1b3c58 \
+  -H "Authorization: Bearer {access_token}"
+```
 
 ## 6. Offers
 
@@ -1228,13 +1407,13 @@ Returned by:
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `publicId` | string (UUID) | Yes | Identifier of the configuration, generated by the server when the configuration is created. |
-| `name` | string | Yes | Name given by the user, without leading or trailing whitespace. |
-| `description` | string | No | Description given by the user, without leading or trailing whitespace. `null` when the user sent none or sent only whitespace. |
-| `jobPosition` | string | Yes | Job title searched for, without leading or trailing whitespace. Ingestion uses it as the search text on Get on Board. |
-| `excludedKeywords` | string | No | Keywords that the user does not want in an offer, as a list separated by `, `. The server trims each item, drops empty items and drops repeated items, ignoring case. `null` when no item is left. |
-| `technologies` | string | No | Technologies that the user wants, as a list separated by `, `. The server cleans the list in the same way as `excludedKeywords`. `null` when no item is left. |
-| `experience` | string | No | Experience level that the user wants, as free text without leading or trailing whitespace. `null` when the user sent none or sent only whitespace. |
-| `location` | string | No | Location that the user wants, as free text without leading or trailing whitespace. `null` when the user sent none or sent only whitespace. |
+| `name` | string | Yes | Name given by the user. The server strips leading and trailing whitespace before storing it. |
+| `description` | string | No | Description given by the user. The server strips leading and trailing whitespace before storing it. It stores `null` when the user sent none, an empty string or only whitespace. |
+| `jobPosition` | string | Yes | Job title searched for. The server strips leading and trailing whitespace before storing it. Ingestion uses it as the search text on Get on Board. |
+| `excludedKeywords` | string | No | Keywords that the user does not want in an offer, as a list separated by `, `. Before storing it, the server splits the value at each comma, strips leading and trailing whitespace from each item, drops empty items and drops repeated items, ignoring case and keeping the first one. It stores `null` when no item is left. |
+| `technologies` | string | No | Technologies that the user wants, as a list separated by `, `. The server normalizes it in the same way as `excludedKeywords` before storing it. |
+| `experience` | string | No | Experience level that the user wants, as free text. The server strips leading and trailing whitespace before storing it. It stores `null` when the user sent none, an empty string or only whitespace. |
+| `location` | string | No | Location that the user wants, as free text. The server strips leading and trailing whitespace before storing it. It stores `null` when the user sent none, an empty string or only whitespace. |
 | `workMode` | [Configuration work mode](#configuration-work-mode) | No | Work mode that the user wants, as sent by the user. |
 | `createdAt` | string (timestamp) | Yes | Time when the configuration was created. |
 
