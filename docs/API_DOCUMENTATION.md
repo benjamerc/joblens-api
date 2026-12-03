@@ -36,7 +36,7 @@
 - [Appendix B. Lifecycles](#appendix-b-lifecycles)
 - [Appendix C. AI integration](#appendix-c-ai-integration)
 - [Appendix D. Global error table](#appendix-d-global-error-table)
-- [Appendix E. End-to-end example flow](#appendix-e-end-to-end-example-flow)
+- [Appendix E. End-to-end flow](#appendix-e-end-to-end-flow)
 - [Appendix F. Changelog](#appendix-f-changelog)
 
 ---
@@ -2049,9 +2049,26 @@ What the client observes:
 | `EVALUATION_UNAVAILABLE` | 503 | The AI call failed (see [Appendix C](#appendix-c-ai-integration)). | Endpoint-specific |
 | `ANALYSIS_UNAVAILABLE` | 503 | The AI call failed (see [Appendix C](#appendix-c-ai-integration)). | Endpoint-specific |
 
-## Appendix E. End-to-end example flow
+## Appendix E. End-to-end flow
 
-(Pending)
+This appendix lists the calls a client makes to go from a new account to offers, evaluations and analyses, in one valid order (other orders are possible), and each step links to the section that documents it.
+
+| Step | Action | Endpoint | Requires | Produces |
+|---|---|---|---|---|
+| 1 | Register ([1.1](#11-register)) | `POST /auth/register` | Nothing. Mandatory for step 2. | The account used in step 2. |
+| 2 | Log in ([1.2](#12-log-in)) | `POST /auth/login` | Step 1. Mandatory for every later step. | `accessToken` and `refreshToken`. |
+| 3 | Upload a CV ([3.1](#31-upload-a-cv)) | `POST /cvs` | Step 2. Optional; mandatory for steps 7 and 12. | `publicId` of the CV. |
+| 4 | Create a search process ([4.1](#41-create-a-search-process)) | `POST /search-processes` | Step 2. Mandatory for steps 5 to 12. | `publicId` of the search process. |
+| 5 | Create a configuration ([5.1](#51-create-a-configuration)) | `POST /search-processes/{searchProcessPublicId}/configurations` | Step 4. Mandatory for step 6. | `publicId` of the configuration. |
+| 6 | Set the current configuration ([4.8](#48-set-the-current-configuration)) | `PUT /search-processes/{publicId}/configuration/{configurationPublicId}` | Steps 4 and 5. Mandatory for steps 10 and 12; without it, steps 8, 9 and 11 find no offers (an empty page and `OFFER_NOT_FOUND`). | The first ingestion run, which adds offers to the search process in the background (see [Ingestion](#ingestion)). |
+| 7 | Assign a CV ([4.7](#47-assign-a-cv)) | `PUT /search-processes/{publicId}/cv/{cvPublicId}` | Steps 3 and 4. Optional; mandatory for step 12. | Nothing used later. |
+| 8 | List offers ([6.1](#61-list-offers)) | `GET /search-processes/{searchProcessPublicId}/offers` | Step 4; offers exist only after step 6. Mandatory for steps 9 to 12. | `publicId` of each offer. |
+| 9 | Get an offer ([6.2](#62-get-an-offer)) | `GET /search-processes/{searchProcessPublicId}/offers/{offerPublicId}` | Step 8. Optional. | Nothing used later. |
+| 10 | Evaluate an offer ([6.3](#63-evaluate-an-offer)) | `POST /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/evaluations` | Steps 6 and 8, with a current configuration that has not yet evaluated that offer (see [6.3](#63-evaluate-an-offer)). Optional. | Nothing used later. |
+| 11 | Add an offer to favourites ([6.4](#64-add-an-offer-to-favourites)) | `PUT /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/favourite` | Step 8. Optional. | Nothing used later. |
+| 12 | Analyze an offer ([7.2](#72-analyze-an-offer)) | `POST /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/analyses` | Steps 6, 7 and 8. Optional. | Nothing used later. |
+| 13 | Refresh tokens ([1.3](#13-refresh-tokens)) | `POST /auth/refresh` | The `refreshToken` from step 2 or from an earlier step 13. Optional (see [0.3](#03-authentication)). | New `accessToken` and `refreshToken`. |
+| 14 | Log out ([1.4](#14-log-out)) | `POST /auth/logout` | The `refreshToken` from step 2 or 13. Optional. | Nothing used later. |
 
 ## Appendix F. Changelog
 
