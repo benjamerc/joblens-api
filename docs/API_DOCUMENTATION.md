@@ -655,7 +655,7 @@ curl -X GET $BASE_URL/cvs \
   -H "Authorization: Bearer {access_token}"
 ```
 
-### 3.3 Download a CV
+### 3.3 Get a CV file
 
 | Attribute | Detail |
 |---|---|
