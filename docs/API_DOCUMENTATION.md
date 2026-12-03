@@ -69,6 +69,7 @@ JobLens uses two tokens:
 
 - **Access token:** a JWT (JSON Web Token: a signed string). It authenticates requests to protected endpoints. It is valid for **15 minutes**.
 - **Refresh token:** an opaque string (a value the client stores and sends back, but does not read). It is used only to get new tokens and to log out. It is valid for **7 days** from when it is issued.
+- **Session:** a session starts with a login and is carried by a refresh token. Each refresh replaces that token with a new one, and the session continues. A session ends with a logout, or when its refresh token expires. A user can have several sessions at once, one per login.
 
 Flow:
 
@@ -236,7 +237,50 @@ How limits are counted:
 
 ### 1.1 Register
 
-(Pending)
+| Attribute | Detail |
+|---|---|
+| URL | `/auth/register` |
+| Method | `POST` |
+| Description | Creates a user account with an email and a password. |
+| Access | Public |
+| Headers | `Content-Type: application/json` |
+
+#### Request body
+
+| Field | Type | Required | Validation | Example |
+|---|---|---|---|---|
+| `email` | string | Yes | Not blank; well-formed email address; at most 255 characters | `"john.doe@example.com"` |
+| `password` | string | Yes | Not blank; at least 8 characters; at most 72 bytes in UTF-8 | `"S3cure-Passw0rd"` |
+
+```json
+{
+  "email": "john.doe@example.com",
+  "password": "S3cure-Passw0rd"
+}
+```
+
+#### Response `201 Created`
+
+No response body.
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | `email` or `password` breaks a rule in the Validation column of the request body. |
+| 409 | `EMAIL_ALREADY_EXISTS` | An account with this email already exists. |
+
+#### curl example
+
+```bash
+curl -X POST $BASE_URL/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email": "john.doe@example.com", "password": "S3cure-Passw0rd"}'
+```
+
+#### Notes
+
+- The server stores `email` in lowercase, so `John.Doe@example.com` and `john.doe@example.com` are the same account: registering the second one returns `EMAIL_ALREADY_EXISTS`.
 
 ### 1.2 Log in
 
@@ -244,7 +288,7 @@ How limits are counted:
 |---|---|
 | URL | `/auth/login` |
 | Method | `POST` |
-| Description | Authenticates a user by email and password and returns a new access token and refresh token. |
+| Description | Authenticates a user by email and password and returns a new access token and a new refresh token. |
 | Access | Public |
 | Headers | `Content-Type: application/json` |
 
@@ -264,11 +308,7 @@ How limits are counted:
 
 #### Response `200 OK`
 
-| Field | Type | Description |
-|---|---|---|
-| `accessToken` | string | JWT access token. |
-| `refreshToken` | string | Opaque refresh token. |
-| `expiresInSeconds` | integer | Lifetime of `accessToken`, in seconds. |
+Returns an `AuthResponse` (see [A.2](#authresponse)).
 
 ```json
 {
@@ -282,11 +322,8 @@ How limits are counted:
 
 | Status | Code | When it occurs |
 |---|---|---|
-| 400 | `VALIDATION_ERROR` | `email` or `password` breaks a validation rule. |
-| 400 | `INVALID_REQUEST_BODY` | The body is missing, is not valid JSON, or a field has an incompatible JSON type (for example an object instead of a string). |
-| 401 | `INVALID_CREDENTIALS` | No user has this email, or the password is wrong. Both cases return the same response. |
-| 415 | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type` is missing or is not JSON. |
-| 500 | `INTERNAL_ERROR` | An unexpected server error occurs, for example the database is unavailable. |
+| 400 | `VALIDATION_ERROR` | `email` or `password` breaks a rule in the Validation column of the request body. |
+| 401 | `INVALID_CREDENTIALS` | No account has this email, or the password is wrong. Both cases return the same response. |
 
 #### curl example
 
@@ -298,16 +335,97 @@ curl -X POST $BASE_URL/auth/login \
 
 #### Notes
 
-- The server trims and lowercases `email` before the lookup, so the email match is case-insensitive.
-- Each successful login creates a new refresh token and keeps the earlier ones valid, so a user can have several sessions at once.
+- The email match is case-insensitive: `John.Doe@example.com` logs in the account registered as `john.doe@example.com`.
+- A successful login does not revoke the user's earlier refresh tokens: it starts a new session (see [0.3](#03-authentication)).
 
 ### 1.3 Refresh tokens
 
-(Pending)
+| Attribute | Detail |
+|---|---|
+| URL | `/auth/refresh` |
+| Method | `POST` |
+| Description | Exchanges a refresh token for a new access token and a new refresh token (see [0.3](#03-authentication)). |
+| Access | Public |
+| Headers | `Content-Type: application/json` |
+
+#### Request body
+
+Request body: `RefreshTokenRequest` (see [A.2](#refreshtokenrequest)).
+
+```json
+{
+  "refreshToken": "q3Zr8YkT1mVbN0xWcH5sLpE2uJ9aFgD7iRoK4tSyX6w"
+}
+```
+
+#### Response `200 OK`
+
+Returns an `AuthResponse` (see [A.2](#authresponse)).
+
+```json
+{
+  "accessToken": "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJqb2JsZW5zIiwic3ViIjoiOGIxZjNjMmUtNWQ0YS00ZTdiLTljNmYtMmExZDBlOWI3YzM0IiwiaWF0IjoxNzk2MzA3MDAwLCJleHAiOjE3OTYzMDc5MDB9.6tPi20BYwEpp_tXtETWlzQ90S1NYnSZbz2YXfUTHUZQ",
+  "refreshToken": "hv5uld-dljPKD5CvFwFPoV8F-H1TzTjmw3syLkbvMOk",
+  "expiresInSeconds": 900
+}
+```
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | `refreshToken` is missing or blank. |
+| 401 | `REFRESH_TOKEN_INVALID` | The refresh token was never issued, has expired or was already revoked. For the effect of a revoked token, see [0.3](#03-authentication). |
+
+#### curl example
+
+```bash
+curl -X POST $BASE_URL/auth/refresh \
+  -H "Content-Type: application/json" \
+  -d '{"refreshToken": "q3Zr8YkT1mVbN0xWcH5sLpE2uJ9aFgD7iRoK4tSyX6w"}'
+```
 
 ### 1.4 Log out
 
-(Pending)
+| Attribute | Detail |
+|---|---|
+| URL | `/auth/logout` |
+| Method | `POST` |
+| Description | Revokes a refresh token, which ends its session (see [0.3](#03-authentication)). |
+| Access | Public |
+| Headers | `Content-Type: application/json` |
+
+#### Request body
+
+Request body: `RefreshTokenRequest` (see [A.2](#refreshtokenrequest)).
+
+```json
+{
+  "refreshToken": "q3Zr8YkT1mVbN0xWcH5sLpE2uJ9aFgD7iRoK4tSyX6w"
+}
+```
+
+#### Response `204 No Content`
+
+No response body.
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | `refreshToken` is missing or blank. |
+
+#### curl example
+
+```bash
+curl -X POST $BASE_URL/auth/logout \
+  -H "Content-Type: application/json" \
+  -d '{"refreshToken": "q3Zr8YkT1mVbN0xWcH5sLpE2uJ9aFgD7iRoK4tSyX6w"}'
+```
+
+#### Notes
+
+- The request succeeds even when the refresh token was never issued, has expired or was already revoked. Unlike in [1.3](#13-refresh-tokens), an already revoked token does not revoke the user's other refresh tokens.
 
 ---
 
