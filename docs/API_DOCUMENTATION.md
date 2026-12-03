@@ -570,7 +570,124 @@ curl -X DELETE $BASE_URL/users/me \
 
 ## 3. CVs
 
-(Pending)
+### 3.1 Upload a CV
+
+| Attribute | Detail |
+|---|---|
+| URL | `/cvs` |
+| Method | `POST` |
+| Description | Stores a PDF file as a new CV of the authenticated user. |
+| Access | Authenticated |
+| Headers | `Authorization: Bearer {access_token}`, `Content-Type: multipart/form-data` |
+
+#### Request body
+
+| Part | Type | Required | Validation | Example |
+|---|---|---|---|---|
+| `file` | file | Yes | A PDF file with a file name. Size, name length, page and text limits: see [0.8](#08-limits) | `john-doe-cv.pdf` |
+
+#### Response `201 Created`
+
+Returns a `CvResponse` (see [A.2](#cvresponse)).
+
+```json
+{
+  "publicId": "3f6c9a1e-7b2d-4c8e-9a5f-1d2e3b4c5a69",
+  "fileName": "john-doe-cv.pdf",
+  "createdAt": "2026-12-03T14:02:31.482915Z"
+}
+```
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 400 | `CV_FILE_EMPTY` | The file has no content. |
+| 400 | `CV_FILE_NAME_INVALID` | The file has no name, or its name is blank or longer than allowed. |
+| 400 | `CV_FILE_INVALID_FORMAT` | The file does not start with the PDF signature (`%PDF-`), or it cannot be parsed as a PDF. |
+| 400 | `CV_FILE_ENCRYPTED` | The PDF needs a password to be opened. |
+| 400 | `CV_FILE_PAGE_COUNT_EXCEEDED` | The PDF has more pages than allowed. |
+| 400 | `CV_FILE_WITHOUT_TEXT` | The text extracted from the PDF is empty or only whitespace. |
+| 400 | `CV_FILE_TEXT_LENGTH_EXCEEDED` | The text extracted from the PDF, without leading or trailing whitespace, is longer than allowed. |
+| 409 | `CV_LIMIT_EXCEEDED` | The user already has the maximum number of CVs. |
+
+#### curl example
+
+```bash
+curl -X POST $BASE_URL/cvs \
+  -H "Authorization: Bearer {access_token}" \
+  -F "file=@john-doe-cv.pdf"
+```
+
+#### Notes
+
+- The server checks the file content. It does not check the content type of the part or the file name extension.
+- Each upload creates a new CV, even when the same file was uploaded before.
+
+### 3.2 List CVs
+
+| Attribute | Detail |
+|---|---|
+| URL | `/cvs` |
+| Method | `GET` |
+| Description | Returns all the CVs of the authenticated user, newest first. |
+| Access | Authenticated |
+| Headers | `Authorization: Bearer {access_token}` |
+
+#### Response `200 OK`
+
+Returns an array of `CvResponse` (see [A.2](#cvresponse)). The array is empty when the user has no CVs.
+
+```json
+[
+  {
+    "publicId": "3f6c9a1e-7b2d-4c8e-9a5f-1d2e3b4c5a69",
+    "fileName": "john-doe-cv.pdf",
+    "createdAt": "2026-12-03T14:02:31.482915Z"
+  }
+]
+```
+
+#### curl example
+
+```bash
+curl -X GET $BASE_URL/cvs \
+  -H "Authorization: Bearer {access_token}"
+```
+
+### 3.3 Download a CV
+
+| Attribute | Detail |
+|---|---|
+| URL | `/cvs/{publicId}` |
+| Method | `GET` |
+| Description | Returns the PDF file of one CV of the authenticated user. |
+| Access | Authenticated |
+| Headers | `Authorization: Bearer {access_token}` |
+
+#### Path params
+
+| Name | Type | Description |
+|---|---|---|
+| `publicId` | string (UUID) | Identifier of the CV, from a `CvResponse`. |
+
+#### Response `200 OK`
+
+The body is the PDF file, byte for byte as it was uploaded. For the `Content-Type` and `Content-Disposition` headers, see [0.2](#02-base-url-and-format).
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 404 | `CV_NOT_FOUND` | No CV of the authenticated user has this `publicId` (see [0.7](#07-access-levels)). |
+
+#### curl example
+
+```bash
+curl -X GET $BASE_URL/cvs/3f6c9a1e-7b2d-4c8e-9a5f-1d2e3b4c5a69 \
+  -H "Authorization: Bearer {access_token}" \
+  -o john-doe-cv.pdf
+```
 
 ## 4. Search processes
 
