@@ -28,12 +28,39 @@
   - [2.2 Change the password](#22-change-the-password)
   - [2.3 Delete the account](#23-delete-the-account)
 - [3. CVs](#3-cvs)
+  - [3.1 Upload a CV](#31-upload-a-cv)
+  - [3.2 List CVs](#32-list-cvs)
+  - [3.3 Get a CV file](#33-get-a-cv-file)
 - [4. Search processes](#4-search-processes)
+  - [4.1 Create a search process](#41-create-a-search-process)
+  - [4.2 List search processes](#42-list-search-processes)
+  - [4.3 Get a search process](#43-get-a-search-process)
+  - [4.4 Update a search process](#44-update-a-search-process)
+  - [4.5 Pause a search process](#45-pause-a-search-process)
+  - [4.6 Resume a search process](#46-resume-a-search-process)
+  - [4.7 Assign a CV](#47-assign-a-cv)
+  - [4.8 Set the current configuration](#48-set-the-current-configuration)
+  - [4.9 Delete a search process](#49-delete-a-search-process)
 - [5. Configurations](#5-configurations)
+  - [5.1 Create a configuration](#51-create-a-configuration)
+  - [5.2 List configurations](#52-list-configurations)
+  - [5.3 Get a configuration](#53-get-a-configuration)
 - [6. Offers](#6-offers)
+  - [6.1 List offers](#61-list-offers)
+  - [6.2 Get an offer](#62-get-an-offer)
+  - [6.3 Evaluate an offer](#63-evaluate-an-offer)
+  - [6.4 Add an offer to favourites](#64-add-an-offer-to-favourites)
+  - [6.5 Remove an offer from favourites](#65-remove-an-offer-from-favourites)
 - [7. Analyses](#7-analyses)
+  - [7.1 List analyses](#71-list-analyses)
+  - [7.2 Analyze an offer](#72-analyze-an-offer)
 - [Appendix A. Data models and enums](#appendix-a-data-models-and-enums)
+  - [A.1 Enums](#a1-enums)
+  - [A.2 Objects](#a2-objects)
+  - [A.3 Resource relationships](#a3-resource-relationships)
 - [Appendix B. Lifecycles](#appendix-b-lifecycles)
+  - [B.1 Search process](#b1-search-process)
+  - [B.2 Offer in a search process](#b2-offer-in-a-search-process)
 - [Appendix C. AI integration](#appendix-c-ai-integration)
 - [Appendix D. Global error table](#appendix-d-global-error-table)
 - [Appendix E. End-to-end flow](#appendix-e-end-to-end-flow)
@@ -405,7 +432,7 @@ Request body: `RefreshTokenRequest` (see [A.2](#refreshtokenrequest)).
 
 ```json
 {
-  "refreshToken": "q3Zr8YkT1mVbN0xWcH5sLpE2uJ9aFgD7iRoK4tSyX6w"
+  "refreshToken": "hv5uld-dljPKD5CvFwFPoV8F-H1TzTjmw3syLkbvMOk"
 }
 ```
 
@@ -424,7 +451,7 @@ No response body.
 ```bash
 curl -X POST $BASE_URL/auth/logout \
   -H "Content-Type: application/json" \
-  -d '{"refreshToken": "q3Zr8YkT1mVbN0xWcH5sLpE2uJ9aFgD7iRoK4tSyX6w"}'
+  -d '{"refreshToken": "hv5uld-dljPKD5CvFwFPoV8F-H1TzTjmw3syLkbvMOk"}'
 ```
 
 #### Notes
@@ -536,11 +563,11 @@ curl -X PUT $BASE_URL/users/me/password \
 
 | Field | Type | Required | Validation | Example |
 |---|---|---|---|---|
-| `password` | string | Yes | Not blank; at most 72 bytes in UTF-8 | `"S3cure-Passw0rd"` |
+| `password` | string | Yes | Not blank; at most 72 bytes in UTF-8 | `"N3w-S3cure-Passw0rd"` |
 
 ```json
 {
-  "password": "S3cure-Passw0rd"
+  "password": "N3w-S3cure-Passw0rd"
 }
 ```
 
@@ -562,7 +589,7 @@ No response body.
 curl -X DELETE $BASE_URL/users/me \
   -H "Authorization: Bearer {access_token}" \
   -H "Content-Type: application/json" \
-  -d '{"password": "S3cure-Passw0rd"}'
+  -d '{"password": "N3w-S3cure-Passw0rd"}'
 ```
 
 #### Notes
@@ -2024,12 +2051,12 @@ What the client observes:
 | `INVALID_CURRENT_PASSWORD` | 400 | The current password sent in the request is wrong. | Endpoint-specific |
 | `NEW_PASSWORD_SAME_AS_CURRENT` | 400 | The new password is the same as the current one. | Endpoint-specific |
 | `CV_FILE_EMPTY` | 400 | The uploaded file is empty. | Endpoint-specific |
-| `CV_FILE_NAME_INVALID` | 400 | The uploaded file has no name, or its name is blank or longer than allowed (see [0.8](#08-limits)). | Endpoint-specific |
-| `CV_FILE_INVALID_FORMAT` | 400 | The uploaded file does not start with the PDF signature (`%PDF-`), or it cannot be parsed as a PDF. | Endpoint-specific |
-| `CV_FILE_ENCRYPTED` | 400 | The PDF needs a password to be opened. | Endpoint-specific |
+| `CV_FILE_NAME_INVALID` | 400 | The file name is missing or invalid (see [0.8](#08-limits)). | Endpoint-specific |
+| `CV_FILE_INVALID_FORMAT` | 400 | The uploaded file is not a valid PDF. | Endpoint-specific |
+| `CV_FILE_ENCRYPTED` | 400 | The PDF is password-protected. | Endpoint-specific |
 | `CV_FILE_PAGE_COUNT_EXCEEDED` | 400 | The PDF has more pages than allowed (see [0.8](#08-limits)). | Endpoint-specific |
-| `CV_FILE_WITHOUT_TEXT` | 400 | The text extracted from the PDF is empty or only whitespace. | Endpoint-specific |
-| `CV_FILE_TEXT_LENGTH_EXCEEDED` | 400 | The text extracted from the PDF, without leading or trailing whitespace, is longer than allowed (see [0.8](#08-limits)). | Endpoint-specific |
+| `CV_FILE_WITHOUT_TEXT` | 400 | The PDF has no text. | Endpoint-specific |
+| `CV_FILE_TEXT_LENGTH_EXCEEDED` | 400 | The text of the PDF is longer than allowed (see [0.8](#08-limits)). | Endpoint-specific |
 | `INVALID_CREDENTIALS` | 401 | The email or the password is wrong. | Endpoint-specific |
 | `REFRESH_TOKEN_INVALID` | 401 | The refresh token is unknown, expired or revoked. | Endpoint-specific |
 | `USER_NOT_FOUND` | 404 | The account of the access token was deleted while the request was being handled. | Endpoint-specific |
