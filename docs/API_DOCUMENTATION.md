@@ -1312,7 +1312,269 @@ curl -X GET $BASE_URL/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/conf
 
 ## 6. Offers
 
-(Pending)
+### 6.1 List offers
+
+| Attribute | Detail |
+|---|---|
+| URL | `/search-processes/{searchProcessPublicId}/offers` |
+| Method | `GET` |
+| Description | Returns one page of the offers of one search process of the authenticated user. |
+| Access | Authenticated |
+| Headers | `Authorization: Bearer {access_token}` |
+
+#### Path params
+
+| Name | Type | Description |
+|---|---|---|
+| `searchProcessPublicId` | string (UUID) | Identifier of the search process, from a `SearchProcessResponse`. |
+
+#### Query params
+
+| Name | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `favourite` | boolean | No | None | `true` returns only the favourite offers, `false` only the other ones. Without it, all the offers are returned. |
+
+The endpoint also takes `page`, `size` and `sort` (see [0.5](#05-pagination)).
+
+#### Response `200 OK`
+
+Returns a page (see [0.5](#05-pagination)) whose `content` items are `OfferSummaryResponse` (see [A.2](#offersummaryresponse)).
+
+```json
+{
+  "content": [
+    {
+      "publicId": "e7d3b1a5-6c2f-4e8d-9b4a-1f5c7e9d2a36",
+      "title": "Desarrollador Backend Java",
+      "technologies": "Java, Spring Boot, PostgreSQL, Docker",
+      "experience": "Semi Senior (3+ años)",
+      "location": "Madrid, España",
+      "workMode": "HYBRID",
+      "jobPlatform": "Get on Board",
+      "advertiser": "Acme Tech",
+      "publicationDate": "2026-12-02T09:30:00Z",
+      "receivedAt": "2026-12-03T14:21:05.482317Z",
+      "score": 85.00,
+      "justification": "Encaja con Java, Spring Boot y PostgreSQL, en Madrid y con modalidad híbrida.",
+      "unread": true,
+      "configurationPublicId": "c4e2a7b9-1f3d-4b6a-8e5c-2d9f7a1b3c58",
+      "configurationName": "Java backend in Madrid",
+      "favourite": false
+    }
+  ],
+  "page": 0,
+  "size": 20,
+  "totalElements": 1,
+  "totalPages": 1
+}
+```
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 404 | `SEARCH_PROCESS_NOT_FOUND` | No search process of the authenticated user has this `searchProcessPublicId` (see [0.7](#07-access-levels)). |
+
+#### curl example
+
+```bash
+curl -X GET "$BASE_URL/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/offers?sort=score,desc&page=0&size=20" \
+  -H "Authorization: Bearer {access_token}"
+```
+
+### 6.2 Get an offer
+
+| Attribute | Detail |
+|---|---|
+| URL | `/search-processes/{searchProcessPublicId}/offers/{offerPublicId}` |
+| Method | `GET` |
+| Description | Returns one offer of one search process of the authenticated user, with all its evaluations. |
+| Access | Authenticated |
+| Headers | `Authorization: Bearer {access_token}` |
+
+#### Path params
+
+| Name | Type | Description |
+|---|---|---|
+| `searchProcessPublicId` | string (UUID) | Identifier of the search process, from a `SearchProcessResponse`. |
+| `offerPublicId` | string (UUID) | Identifier of the offer, from an `OfferSummaryResponse`. |
+
+#### Response `200 OK`
+
+Returns an `OfferDetailResponse` (see [A.2](#offerdetailresponse)).
+
+```json
+{
+  "publicId": "e7d3b1a5-6c2f-4e8d-9b4a-1f5c7e9d2a36",
+  "title": "Desarrollador Backend Java",
+  "description": "Buscamos un desarrollador backend con Java y Spring Boot para nuestro equipo de pagos.",
+  "url": "https://www.getonbrd.com/jobs/programming/desarrollador-backend-java-acme-tech-madrid",
+  "technologies": "Java, Spring Boot, PostgreSQL, Docker",
+  "experience": "Semi Senior (3+ años)",
+  "location": "Madrid, España",
+  "workMode": "HYBRID",
+  "jobPlatform": "Get on Board",
+  "advertiser": "Acme Tech",
+  "publicationDate": "2026-12-02T09:30:00Z",
+  "receivedAt": "2026-12-03T14:21:05.482317Z",
+  "score": 85.00,
+  "justification": "Encaja con Java, Spring Boot y PostgreSQL, en Madrid y con modalidad híbrida.",
+  "configurationPublicId": "c4e2a7b9-1f3d-4b6a-8e5c-2d9f7a1b3c58",
+  "configurationName": "Java backend in Madrid",
+  "favourite": false,
+  "evaluations": [
+    {
+      "configurationPublicId": "c4e2a7b9-1f3d-4b6a-8e5c-2d9f7a1b3c58",
+      "configurationName": "Java backend in Madrid",
+      "score": 85.00,
+      "justification": "Encaja con Java, Spring Boot y PostgreSQL, en Madrid y con modalidad híbrida.",
+      "evaluatedAt": "2026-12-03T14:21:05.482317Z"
+    }
+  ]
+}
+```
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 404 | `SEARCH_PROCESS_NOT_FOUND` | No search process of the authenticated user has this `searchProcessPublicId` (see [0.7](#07-access-levels)). |
+| 404 | `OFFER_NOT_FOUND` | The search process has not evaluated an offer with this `offerPublicId`. |
+
+#### curl example
+
+```bash
+curl -X GET $BASE_URL/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/offers/e7d3b1a5-6c2f-4e8d-9b4a-1f5c7e9d2a36 \
+  -H "Authorization: Bearer {access_token}"
+```
+
+#### Notes
+
+- A successful request marks the offer as read (see [B.2](#b2-offer-in-a-search-process)).
+
+### 6.3 Evaluate an offer
+
+| Attribute | Detail |
+|---|---|
+| URL | `/search-processes/{searchProcessPublicId}/offers/{offerPublicId}/evaluations` |
+| Method | `POST` |
+| Description | Scores one offer of one search process of the authenticated user with the process's current configuration, and saves the result as a new evaluation. |
+| Access | Authenticated |
+| Preconditions | The search process has a current configuration. |
+| Headers | `Authorization: Bearer {access_token}` |
+
+#### Path params
+
+| Name | Type | Description |
+|---|---|---|
+| `searchProcessPublicId` | string (UUID) | Identifier of the search process, from a `SearchProcessResponse`. |
+| `offerPublicId` | string (UUID) | Identifier of the offer, from an `OfferSummaryResponse`. |
+
+#### Response `201 Created`
+
+Returns an `OfferEvaluationResponse` (see [A.2](#offerevaluationresponse)).
+
+```json
+{
+  "configurationPublicId": "5b8f2d4c-9a1e-4c7b-8d3f-6e2a9c1b4f70",
+  "configurationName": "Remote Java backend",
+  "score": 72,
+  "justification": "Pide Java y Spring Boot, pero la modalidad es híbrida en Madrid y no remota.",
+  "evaluatedAt": "2026-12-03T14:32:18.906154Z"
+}
+```
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 404 | `SEARCH_PROCESS_NOT_FOUND` | No search process of the authenticated user has this `searchProcessPublicId` (see [0.7](#07-access-levels)). |
+| 404 | `OFFER_NOT_FOUND` | The search process has not evaluated an offer with this `offerPublicId`. |
+| 409 | `SEARCH_PROCESS_WITHOUT_CONFIGURATION` | The search process has no current configuration. |
+| 409 | `EVALUATION_ALREADY_EXISTS` | The search process already evaluated this offer with its current configuration. |
+| 429 | `EVALUATION_LIMIT_EXCEEDED` | The user reached the manual evaluation limit (see [0.8](#08-limits)). |
+| 503 | `EVALUATION_UNAVAILABLE` | The AI call failed (see [Appendix C](#appendix-c-ai-integration)). |
+
+#### curl example
+
+```bash
+curl -X POST $BASE_URL/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/offers/e7d3b1a5-6c2f-4e8d-9b4a-1f5c7e9d2a36/evaluations \
+  -H "Authorization: Bearer {access_token}"
+```
+
+#### Notes
+
+- For when an offer can be evaluated again, see the evaluation rule in [A.3](#a3-resource-relationships) and how to change the current configuration in [4.8](#48-set-the-current-configuration).
+
+### 6.4 Add an offer to favourites
+
+| Attribute | Detail |
+|---|---|
+| URL | `/search-processes/{searchProcessPublicId}/offers/{offerPublicId}/favourite` |
+| Method | `PUT` |
+| Description | Marks one offer of one search process of the authenticated user as a favourite in that process. |
+| Access | Authenticated |
+| Headers | `Authorization: Bearer {access_token}` |
+
+#### Path params
+
+| Name | Type | Description |
+|---|---|---|
+| `searchProcessPublicId` | string (UUID) | Identifier of the search process, from a `SearchProcessResponse`. |
+| `offerPublicId` | string (UUID) | Identifier of the offer, from an `OfferSummaryResponse`. |
+
+#### Response `204 No Content`
+
+No response body.
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 404 | `SEARCH_PROCESS_NOT_FOUND` | No search process of the authenticated user has this `searchProcessPublicId` (see [0.7](#07-access-levels)). |
+| 404 | `OFFER_NOT_FOUND` | The search process has not evaluated an offer with this `offerPublicId`. |
+
+#### curl example
+
+```bash
+curl -X PUT $BASE_URL/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/offers/e7d3b1a5-6c2f-4e8d-9b4a-1f5c7e9d2a36/favourite \
+  -H "Authorization: Bearer {access_token}"
+```
+
+### 6.5 Remove an offer from favourites
+
+| Attribute | Detail |
+|---|---|
+| URL | `/search-processes/{searchProcessPublicId}/offers/{offerPublicId}/favourite` |
+| Method | `DELETE` |
+| Description | Removes the favourite mark of one offer of one search process of the authenticated user. |
+| Access | Authenticated |
+| Headers | `Authorization: Bearer {access_token}` |
+
+#### Path params
+
+| Name | Type | Description |
+|---|---|---|
+| `searchProcessPublicId` | string (UUID) | Identifier of the search process, from a `SearchProcessResponse`. |
+| `offerPublicId` | string (UUID) | Identifier of the offer, from an `OfferSummaryResponse`. |
+
+#### Response `204 No Content`
+
+No response body.
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 404 | `SEARCH_PROCESS_NOT_FOUND` | No search process of the authenticated user has this `searchProcessPublicId` (see [0.7](#07-access-levels)). |
+| 404 | `OFFER_NOT_FOUND` | The search process has not evaluated an offer with this `offerPublicId`. |
+
+#### curl example
+
+```bash
+curl -X DELETE $BASE_URL/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/offers/e7d3b1a5-6c2f-4e8d-9b4a-1f5c7e9d2a36/favourite \
+  -H "Authorization: Bearer {access_token}"
+```
 
 ## 7. Analyses
 
@@ -1429,6 +1691,58 @@ Returned by:
 | `publicId` | string (UUID) | Yes | Identifier of the CV, generated by the server when the CV is uploaded. |
 | `fileName` | string | Yes | Name of the uploaded file, as the client sent it. The server does not change it. |
 | `createdAt` | string (timestamp) | Yes | Time when the CV was uploaded. |
+
+#### OfferSummaryResponse
+
+An offer in a search process, with its current evaluation.
+
+Returned by: as the items of the `content` array of the page returned by `GET /search-processes/{searchProcessPublicId}/offers`.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `publicId` | string (UUID) | Yes | Identifier of the offer, generated by the server when it stores the offer. |
+| `title` | string | Yes | Title of the offer, from Get on Board. |
+| `technologies` | string | Yes | Technologies of the offer, from its Get on Board tags, as a list separated by `, `. An empty string when the offer has no tags. |
+| `experience` | string | No | Experience level that the offer asks for, filled in by the AI (see [Appendix C](#appendix-c-ai-integration)). `null` when the offer does not state it. |
+| `location` | string | No | Location of the offer, filled in by the AI (see [Appendix C](#appendix-c-ai-integration)). `null` when the offer does not state it. |
+| `workMode` | [Offer work mode](#offer-work-mode) | Yes | Work mode of the offer. |
+| `jobPlatform` | string | Yes | Platform the offer comes from. Always `Get on Board`. |
+| `advertiser` | string | Yes | Company that published the offer. `Unknown` when Get on Board gives none. |
+| `publicationDate` | string (timestamp) | Yes | Time when the offer was published on Get on Board. |
+| `receivedAt` | string (timestamp) | Yes | Time when the current evaluation was saved. |
+| `score` | number | Yes | `score` of the current evaluation (see [OfferEvaluationResponse](#offerevaluationresponse)). |
+| `justification` | string | Yes | `justification` of the current evaluation (see [OfferEvaluationResponse](#offerevaluationresponse)). |
+| `unread` | boolean | Yes | Read state of the current evaluation (see [B.2](#b2-offer-in-a-search-process)). |
+| `configurationPublicId` | string (UUID) | Yes | Configuration used for the current evaluation. |
+| `configurationName` | string | Yes | Name of that configuration. |
+| `favourite` | boolean | Yes | Whether the offer is a favourite in this search process. |
+
+#### OfferDetailResponse
+
+An offer in a search process, with its current evaluation and all its evaluations.
+
+Returned by: `GET /search-processes/{searchProcessPublicId}/offers/{offerPublicId}`.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `publicId` | string (UUID) | Yes | As in [OfferSummaryResponse](#offersummaryresponse). |
+| `title` | string | Yes | As in [OfferSummaryResponse](#offersummaryresponse). |
+| `description` | string | Yes | Text of the offer, from Get on Board. |
+| `url` | string | Yes | Public URL of the offer on Get on Board. |
+| `technologies` | string | Yes | As in [OfferSummaryResponse](#offersummaryresponse). |
+| `experience` | string | No | As in [OfferSummaryResponse](#offersummaryresponse). |
+| `location` | string | No | As in [OfferSummaryResponse](#offersummaryresponse). |
+| `workMode` | [Offer work mode](#offer-work-mode) | Yes | As in [OfferSummaryResponse](#offersummaryresponse). |
+| `jobPlatform` | string | Yes | As in [OfferSummaryResponse](#offersummaryresponse). |
+| `advertiser` | string | Yes | As in [OfferSummaryResponse](#offersummaryresponse). |
+| `publicationDate` | string (timestamp) | Yes | As in [OfferSummaryResponse](#offersummaryresponse). |
+| `receivedAt` | string (timestamp) | Yes | As in [OfferSummaryResponse](#offersummaryresponse). |
+| `score` | number | Yes | As in [OfferSummaryResponse](#offersummaryresponse). |
+| `justification` | string | Yes | As in [OfferSummaryResponse](#offersummaryresponse). |
+| `configurationPublicId` | string (UUID) | Yes | As in [OfferSummaryResponse](#offersummaryresponse). |
+| `configurationName` | string | Yes | As in [OfferSummaryResponse](#offersummaryresponse). |
+| `favourite` | boolean | Yes | As in [OfferSummaryResponse](#offersummaryresponse). |
+| `evaluations` | array of [OfferEvaluationResponse](#offerevaluationresponse) | Yes | All the evaluations of the offer in this search process, newest first. The first one is the current evaluation. |
 
 #### OfferEvaluationResponse
 
