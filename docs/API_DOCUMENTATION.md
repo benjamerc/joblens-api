@@ -1,0 +1,642 @@
+# JobLens API Documentation
+
+| Attribute | Detail |
+|---|---|
+| Project | JobLens |
+| Author | Benjamín Merchán |
+| Repository | https://github.com/benjamerc/joblens-api |
+
+## Table of contents
+
+- [0. General information](#0-general-information)
+  - [0.1 Introduction](#01-introduction)
+  - [0.2 Base URL and format](#02-base-url-and-format)
+  - [0.3 Authentication](#03-authentication)
+  - [0.4 Error format](#04-error-format)
+  - [0.5 Pagination](#05-pagination)
+  - [0.6 Conventions](#06-conventions)
+  - [0.7 Access levels](#07-access-levels)
+  - [0.8 Limits](#08-limits)
+  - [0.9 Quick start](#09-quick-start)
+- [1. Authentication](#1-authentication)
+  - [1.1 Register](#11-register)
+  - [1.2 Log in](#12-log-in)
+  - [1.3 Refresh tokens](#13-refresh-tokens)
+  - [1.4 Log out](#14-log-out)
+- [2. Users](#2-users)
+- [3. CVs](#3-cvs)
+- [4. Search processes](#4-search-processes)
+- [5. Configurations](#5-configurations)
+- [6. Offers](#6-offers)
+- [7. Analyses](#7-analyses)
+- [Appendix A. Data models and enums](#appendix-a-data-models-and-enums)
+- [Appendix B. Lifecycles](#appendix-b-lifecycles)
+- [Appendix C. AI integration](#appendix-c-ai-integration)
+- [Appendix D. Global error table](#appendix-d-global-error-table)
+- [Appendix E. End-to-end example flow](#appendix-e-end-to-end-example-flow)
+- [Appendix F. Changelog](#appendix-f-changelog)
+
+---
+
+## 0. General information
+
+### 0.1 Introduction
+
+JobLens is a REST backend for job searching. A user creates search processes, each with a search configuration, and JobLens collects job offers from Get on Board and scores them against that configuration. On request, it also generates an AI analysis of an offer, based on the process's active configuration and CV.
+
+### 0.2 Base URL and format
+
+- **Base URL (local):** `http://localhost:8080/api/v1`. It includes the API version. The port is Spring Boot's default, because the application configures no port. All endpoint paths in this document are relative to the base URL, for example `/auth/login`.
+- **`$BASE_URL` in `curl` examples:** it stands for the base URL. Set it once with `export BASE_URL=http://localhost:8080/api/v1`. For another environment, this value is the only thing to change.
+- **Versioning:** the API version is the `/v1` segment of the base URL. There is no version header.
+- **Content types:** request and response bodies are JSON (`application/json`), except in these endpoints:
+  - **Requests whose body is not JSON:**
+    - `POST /cvs`: `multipart/form-data`, with the PDF file in the part named `file`.
+  - **Responses whose body is not JSON:**
+    - `GET /cvs/{publicId}`: `application/pdf`, the CV file. The `Content-Disposition` header is `inline` and carries the CV's original file name. For a name with non-ASCII characters, `filename` holds an ASCII version and `filename*` holds the exact name in UTF-8, for example `inline; filename="Curriculum.pdf"; filename*=UTF-8''Curr%C3%ADculum.pdf`.
+  - **Successful responses with no body (status only):**
+    - `POST /auth/register`
+    - `POST /auth/logout`
+    - `PUT /users/me/password`
+    - `DELETE /users/me`
+    - `DELETE /search-processes/{publicId}`
+    - `PUT /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/favourite`
+    - `DELETE /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/favourite`
+
+### 0.3 Authentication
+
+JobLens uses two tokens:
+
+- **Access token:** a JWT (JSON Web Token: a signed string). It authenticates requests to protected endpoints. It is valid for **15 minutes**.
+- **Refresh token:** an opaque string (a value the client stores and sends back, but does not read). It is used only to get new tokens and to log out. It is valid for **7 days** from when it is issued.
+
+Flow:
+
+1. **Register** with `POST /auth/register`.
+2. **Log in** with `POST /auth/login`. The response contains both tokens.
+3. **Call protected endpoints** with the access token in this header:
+
+   ```
+   Authorization: Bearer {access_token}
+   ```
+
+4. **Refresh** with `POST /auth/refresh`. Refresh uses rotation: each call revokes the refresh token it receives and returns a new access token and a new refresh token. A revoked refresh token is never accepted again. If a client sends one, the server treats it as reuse and revokes every refresh token of that user, so all of the user's sessions must log in again. This also applies to a refresh token revoked by logout.
+5. **Log out** with `POST /auth/logout`. It revokes the refresh token it receives. The access token stays valid until it expires.
+
+A protected endpoint rejects the request with [`ACCESS_TOKEN_INVALID`](#appendix-d-global-error-table) when:
+
+- the `Authorization` header is missing or does not start with `Bearer ` (case-sensitive);
+- the access token is invalid or expired;
+- the user of the access token no longer exists.
+
+### 0.4 Error format
+
+Errors return this JSON body:
+
+| Field | Type | Description |
+|---|---|---|
+| `code` | string | Error code. See [Appendix D](#appendix-d-global-error-table). |
+| `message` | string | Fixed English message of the code. It never contains internal details. |
+| `path` | string | Request path, including the base path `/api/v1`. |
+| `timestamp` | string | Time of the error. |
+| `details` | array | Present only for `VALIDATION_ERROR`. One entry per failed rule, each with `field` (string) and `message` (string). A field can appear more than once. |
+
+Example (`POST /auth/login` with an invalid email):
+
+```json
+{
+  "code": "VALIDATION_ERROR",
+  "message": "Validation failed for the request",
+  "path": "/api/v1/auth/login",
+  "timestamp": "2026-12-03T14:05:09.123456Z",
+  "details": [
+    {
+      "field": "email",
+      "message": "must be a well-formed email address"
+    }
+  ]
+}
+```
+
+Endpoint error tables list only errors specific to that endpoint. Errors that can occur on any endpoint of a group are listed once, in Appendix D, with their scope in the 'Applies to' column.
+
+### 0.5 Pagination
+
+Only the offer listing of a search process (`GET /search-processes/{searchProcessPublicId}/offers`) is paginated.
+
+Query parameters:
+
+| Name | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `page` | integer | No | `0` | Page number, 0-based. Minimum `0`. |
+| `size` | integer | No | `20` | Page size. Minimum `1`, maximum `100`. |
+| `sort` | string | No | `receivedAt,desc` | Format `<field>[,<direction>]`. Fields (case-sensitive): `receivedAt`, `publicationDate`, `score`. Direction: `asc` or `desc` (case-insensitive), default `desc`. |
+
+Ties are broken first by `receivedAt` descending (unless it is the sorted field) and then by a fixed internal order, whatever the requested direction. So the order is always fully determined.
+
+Response structure:
+
+| Field | Type | Description |
+|---|---|---|
+| `content` | array | Items of this page. |
+| `page` | integer | Requested page number, 0-based. |
+| `size` | integer | Requested page size. The last page can hold fewer items. |
+| `totalElements` | integer | Number of items in the whole listing. |
+| `totalPages` | integer | Number of pages in the whole listing. |
+
+```json
+{
+  "content": [],
+  "page": 0,
+  "size": 20,
+  "totalElements": 0,
+  "totalPages": 0
+}
+```
+
+### 0.6 Conventions
+
+- **Date and time:** timestamps are ISO-8601 strings in UTC, for example `2026-12-03T14:05:09.123456Z`. The fraction of seconds can be absent.
+- **IDs:** the API identifies every resource by its `publicId`, a UUID (universally unique identifier) sent as a string, for example `8b1f3c2e-5d4a-4e7b-9c6f-2a1d0e9b7c34`. A field that references another resource ends in `PublicId`, for example `cvPublicId`.
+- **HTTP methods:**
+  - `GET` reads.
+  - `POST` creates a resource or runs an action, for example `POST /search-processes/{publicId}/pause`.
+  - `PUT` updates a resource or sets a value, for example `PUT /search-processes/{publicId}/cv/{cvPublicId}`.
+  - `DELETE` deletes a resource or removes a value, for example `DELETE /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/favourite`.
+
+### 0.7 Access levels
+
+- **Public:** every endpoint under `/auth/`. These endpoints need no access token.
+- **Authenticated:** every other endpoint. These endpoints need an access token (see [0.3](#03-authentication)).
+
+Ownership rules:
+
+- A user sees and changes only their own data.
+- CVs and search processes are looked up by `publicId` together with the authenticated user. Configurations, offers and analyses are always reached through a search process of that user.
+- A CV assigned to a search process must belong to the same user. A configuration set as current must belong to the same search process.
+- A resource that belongs to another user returns the same not-found error as a resource that does not exist.
+
+### 0.8 Limits
+
+| Limit | Value | Applies to |
+|---|---|---|
+| CV file size | 3 MB | `POST /cvs` |
+| Upload request size | 4 MB | `POST /cvs` |
+| CV file name length | 255 characters | `POST /cvs` |
+| CV pages | 10 | `POST /cvs` |
+| Text extracted from a CV | 20000 characters | `POST /cvs` |
+| CVs per user | 10 | `POST /cvs` |
+| Search processes per user | 5 | `POST /search-processes` |
+| Manual evaluations per user | 20 per rolling 24 hours | `POST /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/evaluations` |
+| Analyses per user | 10 per rolling 24 hours | `POST /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/analyses` |
+| Immediate ingestions per user | 5 per rolling 24 hours | Ingestion started by a search process's first configuration (see [Appendix B](#appendix-b-lifecycles)) |
+| Offers sent to the AI per ingestion run | 20 per search process | Ingestion (see [Appendix B](#appendix-b-lifecycles)) |
+| Offer description sent to the AI | First 6000 characters | Ingestion, manual evaluation and analysis (see [Appendix C](#appendix-c-ai-integration)) |
+| CV text sent to the AI | First 8000 characters | Analysis (see [Appendix C](#appendix-c-ai-integration)) |
+| Offer retention | 365 days | Offer cleanup (see [Appendix B](#appendix-b-lifecycles)) |
+
+Page size bounds are in [0.5](#05-pagination). Field validation rules are in each endpoint's request body table.
+
+How limits are counted:
+
+- **Per-user counts (CVs, search processes):** the server counts what the user has stored. Deleting a search process frees a place.
+- **Rolling 24 hours:** the window slides with time. Each counted request stops counting exactly 24 hours after it was counted. A new request is allowed while the user has fewer counted requests than the limit in the last 24 hours. Nothing resets at a fixed time of day.
+- **Memory only:** the three 24-hour counters exist only in the memory of the running server. A server restart clears them, and each server instance keeps its own counters.
+- **Manual evaluations and analyses:** a request counts only after it passes every other check of the endpoint, just before the AI call. It counts even if the AI call then fails. A request rejected for being over the limit does not count.
+- **Immediate ingestions:** a run counts only when it is about to fetch offers (see [Appendix B](#appendix-b-lifecycles)). It counts even if fetching or scoring then fails. Over the limit, the run is skipped. The periodic ingestion still processes the search process.
+
+### 0.9 Quick start
+
+1. Register:
+
+   ```bash
+   curl -X POST $BASE_URL/auth/register \
+     -H "Content-Type: application/json" \
+     -d '{"email": "john.doe@example.com", "password": "S3cure-Passw0rd"}'
+   ```
+
+2. Log in and copy `accessToken` from the response:
+
+   ```bash
+   curl -X POST $BASE_URL/auth/login \
+     -H "Content-Type: application/json" \
+     -d '{"email": "john.doe@example.com", "password": "S3cure-Passw0rd"}'
+   ```
+
+3. Make the first authenticated call:
+
+   ```bash
+   curl -X GET $BASE_URL/users/me \
+     -H "Authorization: Bearer {access_token}"
+   ```
+
+---
+
+## 1. Authentication
+
+### 1.1 Register
+
+(Pending)
+
+### 1.2 Log in
+
+| Attribute | Detail |
+|---|---|
+| URL | `/auth/login` |
+| Method | `POST` |
+| Description | Authenticates a user by email and password and returns a new access token and refresh token. |
+| Access | Public |
+| Headers | `Content-Type: application/json` |
+
+#### Request body
+
+| Field | Type | Required | Validation | Example |
+|---|---|---|---|---|
+| `email` | string | Yes | Not blank; well-formed email address; at most 255 characters | `"john.doe@example.com"` |
+| `password` | string | Yes | Not blank; at most 72 bytes in UTF-8 | `"S3cure-Passw0rd"` |
+
+```json
+{
+  "email": "john.doe@example.com",
+  "password": "S3cure-Passw0rd"
+}
+```
+
+#### Response `200 OK`
+
+| Field | Type | Description |
+|---|---|---|
+| `accessToken` | string | JWT access token. |
+| `refreshToken` | string | Opaque refresh token. |
+| `expiresInSeconds` | integer | Lifetime of `accessToken`, in seconds. |
+
+```json
+{
+  "accessToken": "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJqb2JsZW5zIiwic3ViIjoiOGIxZjNjMmUtNWQ0YS00ZTdiLTljNmYtMmExZDBlOWI3YzM0IiwiaWF0IjoxNzk2MzA2NDAwLCJleHAiOjE3OTYzMDczMDB9.Xq2mV9cN4rT7yH1kL8pZ3wB6sD0fJ5gA2eU7iO4nR1c",
+  "refreshToken": "q3Zr8YkT1mVbN0xWcH5sLpE2uJ9aFgD7iRoK4tSyX6w",
+  "expiresInSeconds": 900
+}
+```
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | `email` or `password` breaks a validation rule. |
+| 400 | `INVALID_REQUEST_BODY` | The body is missing, is not valid JSON, or a field has an incompatible JSON type (for example an object instead of a string). |
+| 401 | `INVALID_CREDENTIALS` | No user has this email, or the password is wrong. Both cases return the same response. |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type` is missing or is not JSON. |
+| 500 | `INTERNAL_ERROR` | An unexpected server error occurs, for example the database is unavailable. |
+
+#### curl example
+
+```bash
+curl -X POST $BASE_URL/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email": "john.doe@example.com", "password": "S3cure-Passw0rd"}'
+```
+
+#### Notes
+
+- The server trims and lowercases `email` before the lookup, so the email match is case-insensitive.
+- Each successful login creates a new refresh token and keeps the earlier ones valid, so a user can have several sessions at once.
+
+### 1.3 Refresh tokens
+
+(Pending)
+
+### 1.4 Log out
+
+(Pending)
+
+---
+
+## 2. Users
+
+(Pending)
+
+## 3. CVs
+
+(Pending)
+
+## 4. Search processes
+
+(Pending)
+
+## 5. Configurations
+
+(Pending)
+
+## 6. Offers
+
+(Pending)
+
+## 7. Analyses
+
+(Pending)
+
+---
+
+## Appendix A. Data models and enums
+
+### A.1 Enums
+
+#### SearchProcessStatus
+
+Field `status` of a [search process](#searchprocessresponse).
+
+| Value | Meaning |
+|---|---|
+| `ACTIVE` | Ingestion collects offers for the process, if it has a current configuration. |
+| `PAUSED` | Ingestion skips the process. Its offers stay available. Manual evaluations and analyses still work. |
+
+#### Configuration work mode
+
+Field `workMode` of a [configuration](#configurationresponse). `null` means no preference.
+
+| Value | Meaning |
+|---|---|
+| `REMOTE` | The user wants remote work. |
+| `HYBRID` | The user wants hybrid work. |
+| `ONSITE` | The user wants on-site work. |
+
+#### Offer work mode
+
+Field `workMode` of an offer.
+
+| Value | Meaning |
+|---|---|
+| `REMOTE` | The offer is fully remote, or remote from some countries only. |
+| `HYBRID` | The offer is part remote, part on site. |
+| `ONSITE` | The offer has no remote work. |
+| `UNKNOWN` | Get on Board does not state the work mode. |
+
+### A.2 Shared objects
+
+This section lists the JSON objects shared by two or more endpoints, as the client sees them; they are not database entities. The response objects come first, and the only request body shared by two endpoints is in [Shared request objects](#shared-request-objects). In these response objects, "Required: No" means that the field can be `null`.
+
+#### AuthResponse
+
+Returned by: `POST /auth/login` and `POST /auth/refresh`.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `accessToken` | string | Yes | New access token, issued with this response (see [0.3](#03-authentication)). |
+| `refreshToken` | string | Yes | New refresh token, issued with this response (see [0.3](#03-authentication)). |
+| `expiresInSeconds` | integer | Yes | Lifetime of `accessToken`, in seconds, counted from when it was issued. |
+
+#### SearchProcessResponse
+
+Returned by:
+
+- directly: `POST /search-processes`, `GET /search-processes/{publicId}`, `PUT /search-processes/{publicId}`, `POST /search-processes/{publicId}/pause`, `POST /search-processes/{publicId}/resume`, `PUT /search-processes/{publicId}/cv/{cvPublicId}` and `PUT /search-processes/{publicId}/configuration/{configurationPublicId}`;
+- as the items of the array returned by `GET /search-processes`.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `publicId` | string (UUID) | Yes | Identifier of the search process, generated by the server when the process is created. |
+| `name` | string | Yes | Name given by the user, without leading or trailing whitespace. |
+| `description` | string | No | Description given by the user, without leading or trailing whitespace. `null` when the user sent none or sent only whitespace. |
+| `status` | [SearchProcessStatus](#searchprocessstatus) | Yes | Current status of the process. The transitions are in [B.1](#b1-search-process). |
+| `currentConfigurationPublicId` | string (UUID) | No | Configuration that the process uses now. `null` until one is set. |
+| `cvPublicId` | string (UUID) | No | CV assigned to the process. `null` until one is assigned. |
+| `createdAt` | string (timestamp) | Yes | Time when the process was created. It never changes. |
+| `updatedAt` | string (timestamp) | Yes | Time of the last change, including status, CV and configuration changes. |
+
+#### ConfigurationResponse
+
+Returned by:
+
+- directly: `POST /search-processes/{searchProcessPublicId}/configurations` and `GET /search-processes/{searchProcessPublicId}/configurations/{configurationPublicId}`;
+- as the items of the array returned by `GET /search-processes/{searchProcessPublicId}/configurations`.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `publicId` | string (UUID) | Yes | Identifier of the configuration, generated by the server when the configuration is created. |
+| `name` | string | Yes | Name given by the user, without leading or trailing whitespace. |
+| `description` | string | No | Description given by the user, without leading or trailing whitespace. `null` when the user sent none or sent only whitespace. |
+| `jobPosition` | string | Yes | Job title searched for, without leading or trailing whitespace. Ingestion uses it as the search text on Get on Board. |
+| `excludedKeywords` | string | No | Keywords that the user does not want in an offer, as a list separated by `, `. The server trims each item, drops empty items and drops repeated items, ignoring case. `null` when no item is left. |
+| `technologies` | string | No | Technologies that the user wants, as a list separated by `, `. The server cleans the list in the same way as `excludedKeywords`. `null` when no item is left. |
+| `experience` | string | No | Experience level that the user wants, as free text without leading or trailing whitespace. `null` when the user sent none or sent only whitespace. |
+| `location` | string | No | Location that the user wants, as free text without leading or trailing whitespace. `null` when the user sent none or sent only whitespace. |
+| `workMode` | [Configuration work mode](#configuration-work-mode) | No | Work mode that the user wants, as sent by the user. |
+| `createdAt` | string (timestamp) | Yes | Time when the configuration was created. |
+
+#### CvResponse
+
+Returned by:
+
+- directly: `POST /cvs`;
+- as the items of the array returned by `GET /cvs`.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `publicId` | string (UUID) | Yes | Identifier of the CV, generated by the server when the CV is uploaded. |
+| `fileName` | string | Yes | Name of the uploaded file, as the client sent it. The server does not change it. |
+| `createdAt` | string (timestamp) | Yes | Time when the CV was uploaded. |
+
+#### OfferEvaluationResponse
+
+One score of an offer in a search process, made with one configuration.
+
+Returned by:
+
+- directly: `POST /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/evaluations`;
+- nested: as the items of the `evaluations` array in the response of `GET /search-processes/{searchProcessPublicId}/offers/{offerPublicId}`.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `configurationPublicId` | string (UUID) | Yes | Configuration used for the score. |
+| `configurationName` | string | Yes | Name of that configuration. |
+| `score` | number | Yes | From 0 to 100, given by the AI. Higher means a better match. |
+| `justification` | string | Yes | Short explanation of the score, written by the AI, at most 500 characters. |
+| `evaluatedAt` | string (timestamp) | Yes | Time when the evaluation was saved, by ingestion or by a manual evaluation. |
+
+#### AnalysisResponse
+
+One AI analysis of an offer in a search process, made with one configuration and one CV.
+
+Returned by:
+
+- directly: `POST /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/analyses`;
+- as the items of the array returned by `GET /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/analyses`.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `configurationPublicId` | string (UUID) | Yes | Configuration used for the analysis. |
+| `configurationName` | string | Yes | Name of that configuration. |
+| `cvPublicId` | string (UUID) | Yes | CV used for the analysis. |
+| `cvFileName` | string | Yes | File name of that CV. |
+| `result` | [AnalysisResultResponse](#analysisresultresponse) | Yes | Text of the analysis, written by the AI. |
+| `analyzedAt` | string (timestamp) | Yes | Time when the analysis was saved. |
+
+#### AnalysisResultResponse
+
+Returned by: nested, as the `result` field of [AnalysisResponse](#analysisresponse), in both endpoints that return it.
+
+All fields are text written by the AI and are never blank.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `relevance` | string | Yes | Why the offer matters, or not, for what the user is looking for, including whether its level fits the user. |
+| `applicationTips` | string | Yes | What to highlight from the CV and how to approach the application. |
+| `cvStrengths` | string | Yes | What in the CV matches what the offer asks for. |
+| `cvGaps` | string | Yes | What the offer asks for that the CV does not show. |
+| `cvSuggestions` | string | Yes | Concrete changes to adapt the CV to the offer. |
+
+#### Shared request objects
+
+##### RefreshTokenRequest
+
+JSON request body of `POST /auth/refresh` and `POST /auth/logout`.
+
+| Field | Type | Required | Validation | Description |
+|---|---|---|---|---|
+| `refreshToken` | string | Yes | Not blank | A refresh token from an [AuthResponse](#authresponse). |
+
+### A.3 Resource relationships
+
+| Resource | Contains | Rules |
+|---|---|---|
+| User | CVs, search processes, sessions | Deleting the account deletes its sessions, all its search processes with their contents, and all its CVs with their files. |
+| CV | A PDF file | Belongs to one user. Any number of that user's search processes can use it. No endpoint deletes a single CV: CVs are deleted only with the account. |
+| Search process | Configurations, evaluations of offers, favourites, analyses | Has at most one current configuration and at most one CV. Once set, neither can be removed, only replaced. Deleting the process deletes its configurations, evaluations, favourites and analyses. It keeps the CV and the offers themselves. |
+| Configuration | Search criteria | Belongs to one search process. No endpoint changes or deletes it. Creating a configuration does not make it current. Earlier configurations stay as history. |
+| Offer | Job offer data collected from Get on Board | Shared by all users: the same offer has the same `publicId` in every search process. A search process sees an offer only after it has evaluated it. A process has at most one evaluation of an offer per configuration. Only an evaluated offer can be a favourite or be analyzed. |
+| Analysis | Text sections written by the AI | At most one per search process, offer, configuration and CV. Earlier analyses stay as history. |
+
+## Appendix B. Lifecycles
+
+### B.1 Search process
+
+States: [`ACTIVE` and `PAUSED`](#searchprocessstatus).
+
+| From | To | Trigger | Condition |
+|---|---|---|---|
+| Does not exist | `ACTIVE` | `POST /search-processes` | The user is under the search process limit (see [0.8](#08-limits)). |
+| `ACTIVE` | `PAUSED` | `POST /search-processes/{publicId}/pause` | Always. |
+| `PAUSED` | `ACTIVE` | `POST /search-processes/{publicId}/resume` | Always. |
+| `PAUSED` | `PAUSED` | `POST /search-processes/{publicId}/pause` | Always. Nothing changes and the request succeeds. |
+| `ACTIVE` | `ACTIVE` | `POST /search-processes/{publicId}/resume` | Always. Nothing changes and the request succeeds. |
+| `ACTIVE` or `PAUSED` | Deleted | `DELETE /search-processes/{publicId}` | Always. |
+
+No scheduler or background job changes the status of a search process, and every transition above is allowed.
+
+### B.2 Offer in a search process
+
+An offer in a search process has two independent flags:
+
+- **Read state** (`unread` in the offer listing): it belongs to the current evaluation, which is the newest one. A new evaluation starts unread.
+- **Favourite** (`favourite`): it belongs to the offer in that process.
+
+| From | To | Trigger | Condition |
+|---|---|---|---|
+| Not in the process | Unread | Ingestion | See "Ingestion" below. |
+| Unread | Read | `GET /search-processes/{searchProcessPublicId}/offers/{offerPublicId}` | The request succeeds (200), whatever the process status. A failed request changes nothing. |
+| Read or unread | Unread | `POST /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/evaluations` | The process has a current configuration and no evaluation of the offer with it, and the AI call succeeds. The new evaluation becomes the current one. |
+| Not favourite | Favourite | `PUT /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/favourite` | Always. On a favourite offer, nothing changes and the request succeeds. |
+| Favourite | Not favourite | `DELETE /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/favourite` | Always. |
+| In the process | Deleted | `DELETE /search-processes/{publicId}` or offer cleanup | See "Offer cleanup" below. |
+
+No endpoint marks an offer as unread directly. Listing offers does not change their read state.
+
+#### Ingestion
+
+Ingestion collects offers from Get on Board for one search process and scores them with AI. It runs in the background, so no client request waits for it, and it never returns an error to a client.
+
+- **Immediate run:** starts when a search process gets its first current configuration, after the request that sets it completes. It is counted against a per-user limit (see [0.8](#08-limits)). Setting a different configuration later does not start one.
+- **Periodic run:** processes every `ACTIVE` search process, one after another. The first cycle starts 1 minute after the server starts. Each next cycle starts 6 hours after the previous one ends.
+
+These schedules describe the default configuration, where ingestion is enabled.
+
+A run does nothing for a `PAUSED` process (see [A.1](#searchprocessstatus)), or when the process has no current configuration or already has a run in progress. Otherwise, it:
+
+1. Searches Get on Board with the configuration's `jobPosition`. The search also uses the country in `location`, when JobLens recognizes one, and whether `workMode` is `REMOTE`.
+2. Drops offers whose work mode differs from the configuration's `workMode`, when it is set. Offers with work mode `UNKNOWN` are dropped too.
+3. Skips offers without a publication date and offers that the process has already evaluated with any configuration. So setting a new configuration does not score existing offers again: use the manual evaluation.
+4. Scores the other offers with the current configuration, up to the per-run limit (see [0.8](#08-limits)). It waits 15 seconds between offers.
+
+If normalizing or scoring an offer fails, that offer is left out of the process, and a later run tries it again.
+
+#### Offer cleanup
+
+Every day at 04:00 (server time), the server deletes stale offers. This schedule describes the default configuration, where the cleanup is enabled. An offer is stale when JobLens stored it longer ago than the retention period (see [0.8](#08-limits)) and no search process evaluated it during that period. The publication date plays no part. Deleting an offer also deletes its evaluations, favourites and analyses in every search process.
+
+## Appendix C. AI integration
+
+JobLens uses AI through **Groq**, an external LLM (large language model) provider. Only the server calls Groq; clients never do.
+
+| Feature | When it runs | Data sent to Groq |
+|---|---|---|
+| Offer normalization | During ingestion, once for each new offer, before JobLens stores it | Offer data from Get on Board only: title, work mode, technologies, description, seniority, countries and regions. No user data. The answer fills in the offer's `experience` and `location`. |
+| Offer scoring | During ingestion, and on manual evaluation | The offer's title, technologies, experience, location, work mode and description. The configuration's `jobPosition`, `description`, `technologies`, `excludedKeywords`, `experience`, `location` and `workMode`. |
+| Offer analysis | On `POST /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/analyses` | The same offer data as scoring, plus the company name. The same configuration fields as scoring. **The text extracted from the search process's CV.** |
+
+What leaves JobLens:
+
+- **CV text:** the text extracted from the CV is sent to Groq only for analyses. The PDF file itself is never sent.
+- **Offer text:** offer descriptions are sent for all three features.
+- **Not sent:** the user's email and password, and the names of search processes, configurations and CVs.
+- **Truncation:** long texts are cut before they are sent (see [0.8](#08-limits)).
+
+What the client observes:
+
+- **Language:** the AI is instructed to write justifications and analyses in Spanish. The server does not enforce the language.
+- **Synchronous calls:** manual evaluation and analysis answer only after the AI call ends.
+- **Timeouts:** each call to Groq has a 30-second connection timeout and a 30-second read timeout.
+- **Retries:** when Groq answers that it is rate-limited (HTTP 429), the server tries again, up to 3 attempts in total. It waits for the time that Groq gives. When Groq gives no time, it waits 2 seconds before the second attempt and 4 seconds before the third. If Groq asks for a wait longer than 30 seconds, the server stops and the call fails. Other Groq errors are not retried.
+- **Failures:** the call fails if Groq times out, returns an error, or returns an answer that the server cannot use: an incomplete answer, invalid JSON, a missing or blank field, a score outside its range, or a justification that is too long (see [A.2](#offerevaluationresponse)). Then:
+  - manual evaluation answers [`EVALUATION_UNAVAILABLE`](#appendix-d-global-error-table), and analysis answers [`ANALYSIS_UNAVAILABLE`](#appendix-d-global-error-table). Nothing is saved, and the client can try again;
+  - during ingestion, see [Appendix B](#appendix-b-lifecycles).
+- **No caching:** every manual evaluation and analysis makes a new AI call.
+
+## Appendix D. Global error table
+
+| Code | Status | Meaning | Applies to |
+|---|---|---|---|
+| `ACCESS_TOKEN_INVALID` | 401 | The request has no valid access token (see [0.3](#03-authentication)). | Protected endpoints |
+| `INVALID_REQUEST_BODY` | 400 | The body is missing, is not valid JSON, or a value has the wrong JSON type or is not a valid enum value. | Endpoints with a JSON body |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | The `Content-Type` is not the one the endpoint accepts (see [0.2](#02-base-url-and-format)). The response has an `Accept` header with the accepted types. | Endpoints with a request body |
+| `MISSING_REQUEST_PART` | 400 | A required part of the multipart form is missing. | Endpoints with a multipart body |
+| `CV_FILE_SIZE_EXCEEDED` | 413 | The uploaded file or the whole upload request is larger than allowed (see [0.8](#08-limits)). | Endpoints with a multipart body |
+| `INVALID_REQUEST_PARAMETER` | 400 | A path or query parameter has the wrong format or is out of range. | Endpoints with path or query parameters |
+| `INTERNAL_ERROR` | 500 | An unexpected server error occurred. | Any endpoint |
+| `VALIDATION_ERROR` | 400 | A request body field breaks a validation rule (see [0.4](#04-error-format)). | Endpoint-specific |
+| `INVALID_CURRENT_PASSWORD` | 400 | The current password sent in the request is wrong. | Endpoint-specific |
+| `NEW_PASSWORD_SAME_AS_CURRENT` | 400 | The new password is the same as the current one. | Endpoint-specific |
+| `CV_FILE_EMPTY` | 400 | The uploaded file is empty. | Endpoint-specific |
+| `CV_FILE_NAME_INVALID` | 400 | The uploaded file has no name, or its name is blank or longer than allowed (see [0.8](#08-limits)). | Endpoint-specific |
+| `CV_FILE_INVALID_FORMAT` | 400 | The uploaded file does not start with the PDF signature (`%PDF-`), or it cannot be parsed as a PDF. | Endpoint-specific |
+| `CV_FILE_ENCRYPTED` | 400 | The PDF needs a password to be opened. | Endpoint-specific |
+| `CV_FILE_PAGE_COUNT_EXCEEDED` | 400 | The PDF has more pages than allowed (see [0.8](#08-limits)). | Endpoint-specific |
+| `CV_FILE_WITHOUT_TEXT` | 400 | The text extracted from the PDF is empty or only whitespace. | Endpoint-specific |
+| `CV_FILE_TEXT_LENGTH_EXCEEDED` | 400 | The text extracted from the PDF, without leading or trailing whitespace, is longer than allowed (see [0.8](#08-limits)). | Endpoint-specific |
+| `INVALID_CREDENTIALS` | 401 | The email or the password is wrong. | Endpoint-specific |
+| `REFRESH_TOKEN_INVALID` | 401 | The refresh token is unknown, expired or revoked. | Endpoint-specific |
+| `USER_NOT_FOUND` | 404 | The account of the access token was deleted while the request was being handled. | Endpoint-specific |
+| `CV_NOT_FOUND` | 404 | The CV does not exist. | Endpoint-specific |
+| `SEARCH_PROCESS_NOT_FOUND` | 404 | The search process does not exist. | Endpoint-specific |
+| `CONFIGURATION_NOT_FOUND` | 404 | The configuration does not exist or belongs to another search process. | Endpoint-specific |
+| `OFFER_NOT_FOUND` | 404 | The offer does not exist, or the search process has not evaluated it. | Endpoint-specific |
+| `EMAIL_ALREADY_EXISTS` | 409 | An account with this email already exists. | Endpoint-specific |
+| `CV_LIMIT_EXCEEDED` | 409 | The user already has the maximum number of CVs. | Endpoint-specific |
+| `SEARCH_PROCESS_LIMIT_REACHED` | 409 | The user already has the maximum number of search processes. | Endpoint-specific |
+| `SEARCH_PROCESS_WITHOUT_CONFIGURATION` | 409 | The search process has no current configuration. | Endpoint-specific |
+| `SEARCH_PROCESS_WITHOUT_CV` | 409 | The search process has no CV. | Endpoint-specific |
+| `EVALUATION_ALREADY_EXISTS` | 409 | The search process already evaluated this offer with its current configuration. | Endpoint-specific |
+| `ANALYSIS_ALREADY_EXISTS` | 409 | The offer already has an analysis with the search process's current configuration and CV. | Endpoint-specific |
+| `EVALUATION_LIMIT_EXCEEDED` | 429 | The user reached the manual evaluation limit. | Endpoint-specific |
+| `ANALYSIS_LIMIT_EXCEEDED` | 429 | The user reached the analysis limit. | Endpoint-specific |
+| `EVALUATION_UNAVAILABLE` | 503 | The AI call failed (see [Appendix C](#appendix-c-ai-integration)). | Endpoint-specific |
+| `ANALYSIS_UNAVAILABLE` | 503 | The AI call failed (see [Appendix C](#appendix-c-ai-integration)). | Endpoint-specific |
+
+## Appendix E. End-to-end example flow
+
+(Pending)
+
+## Appendix F. Changelog
+
+| Version | Date | Change |
+|---|---|---|
+| 0.0.1-SNAPSHOT | 2026-12-03 | Initial documentation |
