@@ -162,6 +162,7 @@ Response structure:
 
 - **Date and time:** timestamps are ISO-8601 strings in UTC, for example `2026-12-03T14:05:09.123456Z`. The fraction of seconds can be absent.
 - **IDs:** the API identifies every resource by its `publicId`, a UUID (universally unique identifier) sent as a string, for example `8b1f3c2e-5d4a-4e7b-9c6f-2a1d0e9b7c34`. A field that references another resource ends in `PublicId`, for example `cvPublicId`.
+- **Text length:** limits stated in characters (not those stated in bytes) count UTF-16 code units, so a character outside the Basic Multilingual Plane, for example an emoji, counts as 2.
 - **HTTP methods:**
   - `GET` reads.
   - `POST` creates a resource or runs an action, for example `POST /search-processes/{publicId}/pause`.
@@ -691,7 +692,440 @@ curl -X GET $BASE_URL/cvs/3f6c9a1e-7b2d-4c8e-9a5f-1d2e3b4c5a69 \
 
 ## 4. Search processes
 
-(Pending)
+### 4.1 Create a search process
+
+| Attribute | Detail |
+|---|---|
+| URL | `/search-processes` |
+| Method | `POST` |
+| Description | Creates a search process for the authenticated user. |
+| Access | Authenticated |
+| Headers | `Authorization: Bearer {access_token}`, `Content-Type: application/json` |
+
+#### Request body
+
+| Field | Type | Required | Validation | Example |
+|---|---|---|---|---|
+| `name` | string | Yes | Not blank; at most 255 characters, counting leading and trailing whitespace | `"Backend jobs"` |
+| `description` | string | No | At most 2000 characters, counting leading and trailing whitespace | `"Java backend roles in Madrid"` |
+
+```json
+{
+  "name": "Backend jobs",
+  "description": "Java backend roles in Madrid"
+}
+```
+
+#### Response `201 Created`
+
+Returns a `SearchProcessResponse` (see [A.2](#searchprocessresponse)).
+
+```json
+{
+  "publicId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+  "name": "Backend jobs",
+  "description": "Java backend roles in Madrid",
+  "status": "ACTIVE",
+  "currentConfigurationPublicId": null,
+  "cvPublicId": null,
+  "createdAt": "2026-12-03T14:10:27.615204Z",
+  "updatedAt": "2026-12-03T14:10:27.615204Z"
+}
+```
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | `name` or `description` breaks a rule in the Validation column of the request body. |
+| 409 | `SEARCH_PROCESS_LIMIT_REACHED` | The user already has the maximum number of search processes. |
+
+#### curl example
+
+```bash
+curl -X POST $BASE_URL/search-processes \
+  -H "Authorization: Bearer {access_token}" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Backend jobs", "description": "Java backend roles in Madrid"}'
+```
+
+### 4.2 List search processes
+
+| Attribute | Detail |
+|---|---|
+| URL | `/search-processes` |
+| Method | `GET` |
+| Description | Returns all the search processes of the authenticated user, newest first. |
+| Access | Authenticated |
+| Headers | `Authorization: Bearer {access_token}` |
+
+#### Response `200 OK`
+
+Returns an array of `SearchProcessResponse` (see [A.2](#searchprocessresponse)). The array is empty when the user has no search processes.
+
+```json
+[
+  {
+    "publicId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+    "name": "Backend jobs",
+    "description": "Java backend roles in Madrid",
+    "status": "ACTIVE",
+    "currentConfigurationPublicId": null,
+    "cvPublicId": null,
+    "createdAt": "2026-12-03T14:10:27.615204Z",
+    "updatedAt": "2026-12-03T14:10:27.615204Z"
+  }
+]
+```
+
+#### curl example
+
+```bash
+curl -X GET $BASE_URL/search-processes \
+  -H "Authorization: Bearer {access_token}"
+```
+
+### 4.3 Get a search process
+
+| Attribute | Detail |
+|---|---|
+| URL | `/search-processes/{publicId}` |
+| Method | `GET` |
+| Description | Returns one search process of the authenticated user. |
+| Access | Authenticated |
+| Headers | `Authorization: Bearer {access_token}` |
+
+#### Path params
+
+| Name | Type | Description |
+|---|---|---|
+| `publicId` | string (UUID) | Identifier of the search process, from a `SearchProcessResponse`. |
+
+#### Response `200 OK`
+
+Returns a `SearchProcessResponse` (see [A.2](#searchprocessresponse)).
+
+```json
+{
+  "publicId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+  "name": "Backend jobs",
+  "description": "Java backend roles in Madrid",
+  "status": "ACTIVE",
+  "currentConfigurationPublicId": null,
+  "cvPublicId": null,
+  "createdAt": "2026-12-03T14:10:27.615204Z",
+  "updatedAt": "2026-12-03T14:10:27.615204Z"
+}
+```
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 404 | `SEARCH_PROCESS_NOT_FOUND` | No search process of the authenticated user has this `publicId` (see [0.7](#07-access-levels)). |
+
+#### curl example
+
+```bash
+curl -X GET $BASE_URL/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d \
+  -H "Authorization: Bearer {access_token}"
+```
+
+### 4.4 Update a search process
+
+| Attribute | Detail |
+|---|---|
+| URL | `/search-processes/{publicId}` |
+| Method | `PUT` |
+| Description | Replaces the name and the description of one search process of the authenticated user. |
+| Access | Authenticated |
+| Headers | `Authorization: Bearer {access_token}`, `Content-Type: application/json` |
+
+#### Path params
+
+| Name | Type | Description |
+|---|---|---|
+| `publicId` | string (UUID) | Identifier of the search process, from a `SearchProcessResponse`. |
+
+#### Request body
+
+| Field | Type | Required | Validation | Example |
+|---|---|---|---|---|
+| `name` | string | Yes | Not blank; at most 255 characters, counting leading and trailing whitespace | `"Java backend jobs"` |
+| `description` | string | No | At most 2000 characters, counting leading and trailing whitespace | `"Java backend roles in Madrid or remote"` |
+
+```json
+{
+  "name": "Java backend jobs",
+  "description": "Java backend roles in Madrid or remote"
+}
+```
+
+#### Response `200 OK`
+
+Returns a `SearchProcessResponse` (see [A.2](#searchprocessresponse)).
+
+```json
+{
+  "publicId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+  "name": "Java backend jobs",
+  "description": "Java backend roles in Madrid or remote",
+  "status": "ACTIVE",
+  "currentConfigurationPublicId": null,
+  "cvPublicId": null,
+  "createdAt": "2026-12-03T14:10:27.615204Z",
+  "updatedAt": "2026-12-03T14:12:48.204731Z"
+}
+```
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | `name` or `description` breaks a rule in the Validation column of the request body. |
+| 404 | `SEARCH_PROCESS_NOT_FOUND` | No search process of the authenticated user has this `publicId` (see [0.7](#07-access-levels)). |
+
+#### curl example
+
+```bash
+curl -X PUT $BASE_URL/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d \
+  -H "Authorization: Bearer {access_token}" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Java backend jobs", "description": "Java backend roles in Madrid or remote"}'
+```
+
+#### Notes
+
+- Both fields are replaced. Omitting `description`, or sending it as `null`, removes the current description.
+
+### 4.5 Pause a search process
+
+| Attribute | Detail |
+|---|---|
+| URL | `/search-processes/{publicId}/pause` |
+| Method | `POST` |
+| Description | Sets the status of one search process of the authenticated user to `PAUSED`. |
+| Access | Authenticated |
+| Headers | `Authorization: Bearer {access_token}` |
+
+#### Path params
+
+| Name | Type | Description |
+|---|---|---|
+| `publicId` | string (UUID) | Identifier of the search process, from a `SearchProcessResponse`. |
+
+#### Response `200 OK`
+
+Returns a `SearchProcessResponse` (see [A.2](#searchprocessresponse)).
+
+```json
+{
+  "publicId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+  "name": "Java backend jobs",
+  "description": "Java backend roles in Madrid or remote",
+  "status": "PAUSED",
+  "currentConfigurationPublicId": null,
+  "cvPublicId": null,
+  "createdAt": "2026-12-03T14:10:27.615204Z",
+  "updatedAt": "2026-12-03T14:15:03.918462Z"
+}
+```
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 404 | `SEARCH_PROCESS_NOT_FOUND` | No search process of the authenticated user has this `publicId` (see [0.7](#07-access-levels)). |
+
+#### curl example
+
+```bash
+curl -X POST $BASE_URL/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/pause \
+  -H "Authorization: Bearer {access_token}"
+```
+
+### 4.6 Resume a search process
+
+| Attribute | Detail |
+|---|---|
+| URL | `/search-processes/{publicId}/resume` |
+| Method | `POST` |
+| Description | Sets the status of one search process of the authenticated user to `ACTIVE`. |
+| Access | Authenticated |
+| Headers | `Authorization: Bearer {access_token}` |
+
+#### Path params
+
+| Name | Type | Description |
+|---|---|---|
+| `publicId` | string (UUID) | Identifier of the search process, from a `SearchProcessResponse`. |
+
+#### Response `200 OK`
+
+Returns a `SearchProcessResponse` (see [A.2](#searchprocessresponse)).
+
+```json
+{
+  "publicId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+  "name": "Java backend jobs",
+  "description": "Java backend roles in Madrid or remote",
+  "status": "ACTIVE",
+  "currentConfigurationPublicId": null,
+  "cvPublicId": null,
+  "createdAt": "2026-12-03T14:10:27.615204Z",
+  "updatedAt": "2026-12-03T14:16:41.327590Z"
+}
+```
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 404 | `SEARCH_PROCESS_NOT_FOUND` | No search process of the authenticated user has this `publicId` (see [0.7](#07-access-levels)). |
+
+#### curl example
+
+```bash
+curl -X POST $BASE_URL/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/resume \
+  -H "Authorization: Bearer {access_token}"
+```
+
+### 4.7 Assign a CV
+
+| Attribute | Detail |
+|---|---|
+| URL | `/search-processes/{publicId}/cv/{cvPublicId}` |
+| Method | `PUT` |
+| Description | Assigns a CV of the authenticated user to one of their search processes. |
+| Access | Authenticated |
+| Headers | `Authorization: Bearer {access_token}` |
+
+#### Path params
+
+| Name | Type | Description |
+|---|---|---|
+| `publicId` | string (UUID) | Identifier of the search process, from a `SearchProcessResponse`. |
+| `cvPublicId` | string (UUID) | Identifier of the CV, from a `CvResponse`. |
+
+#### Response `200 OK`
+
+Returns a `SearchProcessResponse` (see [A.2](#searchprocessresponse)).
+
+```json
+{
+  "publicId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+  "name": "Java backend jobs",
+  "description": "Java backend roles in Madrid or remote",
+  "status": "ACTIVE",
+  "currentConfigurationPublicId": null,
+  "cvPublicId": "3f6c9a1e-7b2d-4c8e-9a5f-1d2e3b4c5a69",
+  "createdAt": "2026-12-03T14:10:27.615204Z",
+  "updatedAt": "2026-12-03T14:18:12.740395Z"
+}
+```
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 404 | `SEARCH_PROCESS_NOT_FOUND` | No search process of the authenticated user has this `publicId` (see [0.7](#07-access-levels)). |
+| 404 | `CV_NOT_FOUND` | No CV of the authenticated user has this `cvPublicId` (see [0.7](#07-access-levels)). |
+
+#### curl example
+
+```bash
+curl -X PUT $BASE_URL/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/cv/3f6c9a1e-7b2d-4c8e-9a5f-1d2e3b4c5a69 \
+  -H "Authorization: Bearer {access_token}"
+```
+
+### 4.8 Set the current configuration
+
+| Attribute | Detail |
+|---|---|
+| URL | `/search-processes/{publicId}/configuration/{configurationPublicId}` |
+| Method | `PUT` |
+| Description | Sets the current configuration of one search process of the authenticated user. |
+| Access | Authenticated |
+| Headers | `Authorization: Bearer {access_token}` |
+
+#### Path params
+
+| Name | Type | Description |
+|---|---|---|
+| `publicId` | string (UUID) | Identifier of the search process, from a `SearchProcessResponse`. |
+| `configurationPublicId` | string (UUID) | Identifier of the configuration, from a `ConfigurationResponse`. |
+
+#### Response `200 OK`
+
+Returns a `SearchProcessResponse` (see [A.2](#searchprocessresponse)).
+
+```json
+{
+  "publicId": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+  "name": "Java backend jobs",
+  "description": "Java backend roles in Madrid or remote",
+  "status": "ACTIVE",
+  "currentConfigurationPublicId": "c4e2a7b9-1f3d-4b6a-8e5c-2d9f7a1b3c58",
+  "cvPublicId": "3f6c9a1e-7b2d-4c8e-9a5f-1d2e3b4c5a69",
+  "createdAt": "2026-12-03T14:10:27.615204Z",
+  "updatedAt": "2026-12-03T14:20:36.159827Z"
+}
+```
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 404 | `SEARCH_PROCESS_NOT_FOUND` | No search process of the authenticated user has this `publicId` (see [0.7](#07-access-levels)). |
+| 404 | `CONFIGURATION_NOT_FOUND` | No configuration of this search process has this `configurationPublicId` (see [0.7](#07-access-levels)). |
+
+#### curl example
+
+```bash
+curl -X PUT $BASE_URL/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/configuration/c4e2a7b9-1f3d-4b6a-8e5c-2d9f7a1b3c58 \
+  -H "Authorization: Bearer {access_token}"
+```
+
+#### Notes
+
+- Setting the first configuration of a process starts an immediate ingestion run (see [Ingestion](#ingestion)).
+
+### 4.9 Delete a search process
+
+| Attribute | Detail |
+|---|---|
+| URL | `/search-processes/{publicId}` |
+| Method | `DELETE` |
+| Description | Deletes one search process of the authenticated user and its data. |
+| Access | Authenticated |
+| Headers | `Authorization: Bearer {access_token}` |
+
+#### Path params
+
+| Name | Type | Description |
+|---|---|---|
+| `publicId` | string (UUID) | Identifier of the search process, from a `SearchProcessResponse`. |
+
+#### Response `204 No Content`
+
+No response body.
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 404 | `SEARCH_PROCESS_NOT_FOUND` | No search process of the authenticated user has this `publicId` (see [0.7](#07-access-levels)). |
+
+#### curl example
+
+```bash
+curl -X DELETE $BASE_URL/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d \
+  -H "Authorization: Bearer {access_token}"
+```
+
+#### Notes
+
+- What the deletion removes is listed in [A.3](#a3-resource-relationships).
 
 ## 5. Configurations
 
@@ -776,8 +1210,8 @@ Returned by:
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `publicId` | string (UUID) | Yes | Identifier of the search process, generated by the server when the process is created. |
-| `name` | string | Yes | Name given by the user, without leading or trailing whitespace. |
-| `description` | string | No | Description given by the user, without leading or trailing whitespace. `null` when the user sent none or sent only whitespace. |
+| `name` | string | Yes | Name given by the user. The server strips leading and trailing whitespace before storing it. |
+| `description` | string | No | Description given by the user. The server strips leading and trailing whitespace before storing it. It stores `null` when the user sent none, an empty string or only whitespace. |
 | `status` | [SearchProcessStatus](#searchprocessstatus) | Yes | Current status of the process. The transitions are in [B.1](#b1-search-process). |
 | `currentConfigurationPublicId` | string (UUID) | No | Configuration that the process uses now. `null` until one is set. |
 | `cvPublicId` | string (UUID) | No | CV assigned to the process. `null` until one is assigned. |
