@@ -25,6 +25,8 @@ spring:
     locale-resolver: fixed
 
 app:
+  api:
+    base-path: /api/v1
   security:
     jwt:
       secret: ${JWT_SECRET}
