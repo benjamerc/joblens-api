@@ -1578,7 +1578,117 @@ curl -X DELETE $BASE_URL/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/o
 
 ## 7. Analyses
 
-(Pending)
+### 7.1 List analyses
+
+| Attribute | Detail |
+|---|---|
+| URL | `/search-processes/{searchProcessPublicId}/offers/{offerPublicId}/analyses` |
+| Method | `GET` |
+| Description | Returns all the analyses of one offer of one search process of the authenticated user, newest first. |
+| Access | Authenticated |
+| Headers | `Authorization: Bearer {access_token}` |
+
+#### Path params
+
+| Name | Type | Description |
+|---|---|---|
+| `searchProcessPublicId` | string (UUID) | Identifier of the search process, from a `SearchProcessResponse`. |
+| `offerPublicId` | string (UUID) | Identifier of the offer, from an `OfferSummaryResponse`. |
+
+#### Response `200 OK`
+
+Returns an array of `AnalysisResponse` (see [A.2](#analysisresponse)). The array is empty when the offer has no analyses in the search process.
+
+```json
+[
+  {
+    "configurationPublicId": "5b8f2d4c-9a1e-4c7b-8d3f-6e2a9c1b4f70",
+    "configurationName": "Remote Java backend",
+    "cvPublicId": "3f6c9a1e-7b2d-4c8e-9a5f-1d2e3b4c5a69",
+    "cvFileName": "john-doe-cv.pdf",
+    "result": {
+      "relevance": "La oferta encaja con tu experiencia en Java y Spring Boot, pero es híbrida en Madrid y no remota como buscas.",
+      "applicationTips": "Destaca tus proyectos con Spring Boot y PostgreSQL y pregunta si admiten más días de teletrabajo.",
+      "cvStrengths": "Experiencia con Java, Spring Boot y PostgreSQL.",
+      "cvGaps": "El CV no muestra experiencia con Docker.",
+      "cvSuggestions": "Añade los proyectos en los que usaste Docker, si los tienes."
+    },
+    "analyzedAt": "2026-12-03T14:35:47.218903Z"
+  }
+]
+```
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 404 | `SEARCH_PROCESS_NOT_FOUND` | No search process of the authenticated user has this `searchProcessPublicId` (see [0.7](#07-access-levels)). |
+| 404 | `OFFER_NOT_FOUND` | The search process has not evaluated an offer with this `offerPublicId`. |
+
+#### curl example
+
+```bash
+curl -X GET $BASE_URL/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/offers/e7d3b1a5-6c2f-4e8d-9b4a-1f5c7e9d2a36/analyses \
+  -H "Authorization: Bearer {access_token}"
+```
+
+### 7.2 Analyze an offer
+
+| Attribute | Detail |
+|---|---|
+| URL | `/search-processes/{searchProcessPublicId}/offers/{offerPublicId}/analyses` |
+| Method | `POST` |
+| Description | Analyzes one offer of one search process of the authenticated user with the process's current configuration and CV, and saves the result as a new analysis. |
+| Access | Authenticated |
+| Preconditions | The search process has a current configuration and a CV. |
+| Headers | `Authorization: Bearer {access_token}` |
+
+#### Path params
+
+| Name | Type | Description |
+|---|---|---|
+| `searchProcessPublicId` | string (UUID) | Identifier of the search process, from a `SearchProcessResponse`. |
+| `offerPublicId` | string (UUID) | Identifier of the offer, from an `OfferSummaryResponse`. |
+
+#### Response `201 Created`
+
+Returns an `AnalysisResponse` (see [A.2](#analysisresponse)).
+
+```json
+{
+  "configurationPublicId": "5b8f2d4c-9a1e-4c7b-8d3f-6e2a9c1b4f70",
+  "configurationName": "Remote Java backend",
+  "cvPublicId": "3f6c9a1e-7b2d-4c8e-9a5f-1d2e3b4c5a69",
+  "cvFileName": "john-doe-cv.pdf",
+  "result": {
+    "relevance": "La oferta encaja con tu experiencia en Java y Spring Boot, pero es híbrida en Madrid y no remota como buscas.",
+    "applicationTips": "Destaca tus proyectos con Spring Boot y PostgreSQL y pregunta si admiten más días de teletrabajo.",
+    "cvStrengths": "Experiencia con Java, Spring Boot y PostgreSQL.",
+    "cvGaps": "El CV no muestra experiencia con Docker.",
+    "cvSuggestions": "Añade los proyectos en los que usaste Docker, si los tienes."
+  },
+  "analyzedAt": "2026-12-03T14:35:47.218903Z"
+}
+```
+
+#### Errors
+
+| Status | Code | When it occurs |
+|---|---|---|
+| 404 | `SEARCH_PROCESS_NOT_FOUND` | No search process of the authenticated user has this `searchProcessPublicId` (see [0.7](#07-access-levels)). |
+| 404 | `OFFER_NOT_FOUND` | The search process has not evaluated an offer with this `offerPublicId`. |
+| 409 | `SEARCH_PROCESS_WITHOUT_CONFIGURATION` | The search process has no current configuration. |
+| 409 | `SEARCH_PROCESS_WITHOUT_CV` | The search process has no CV. |
+| 409 | `ANALYSIS_ALREADY_EXISTS` | The offer already has an analysis with the search process's current configuration and CV. |
+| 429 | `ANALYSIS_LIMIT_EXCEEDED` | The user reached the analysis limit (see [0.8](#08-limits)). |
+| 503 | `ANALYSIS_UNAVAILABLE` | The AI call failed (see [Appendix C](#appendix-c-ai-integration)). |
+
+#### curl example
+
+```bash
+curl -X POST $BASE_URL/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/offers/e7d3b1a5-6c2f-4e8d-9b4a-1f5c7e9d2a36/analyses \
+  -H "Authorization: Bearer {access_token}"
+```
 
 ---
 
