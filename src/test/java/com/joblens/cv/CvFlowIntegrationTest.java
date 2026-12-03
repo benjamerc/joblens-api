@@ -92,12 +92,12 @@ class CvFlowIntegrationTest {
                 "select storage_key from cv where public_id = ?::uuid", String.class, publicId);
         assertThat(storageProperties.basePath().resolve(storageKey)).hasBinaryContent(PDF);
 
-        mockMvc.perform(get("/cvs").header(HttpHeaders.AUTHORIZATION, token))
+        mockMvc.perform(get("/api/v1/cvs").header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].publicId").value(publicId))
                 .andExpect(jsonPath("$[0].fileName").value(FILE_NAME));
-        mockMvc.perform(get("/cvs/{publicId}", publicId).header(HttpHeaders.AUTHORIZATION, token))
+        mockMvc.perform(get("/api/v1/cvs/{publicId}", publicId).header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_PDF))
                 .andExpect(content().bytes(PDF));
@@ -109,10 +109,10 @@ class CvFlowIntegrationTest {
         String otherToken = bearer(registerAndLogin(mockMvc, OTHER_EMAIL, PASSWORD));
         String publicId = publicIdFrom(upload(ownerToken).andExpect(status().isCreated()).andReturn());
 
-        mockMvc.perform(get("/cvs/{publicId}", publicId).header(HttpHeaders.AUTHORIZATION, otherToken))
+        mockMvc.perform(get("/api/v1/cvs/{publicId}", publicId).header(HttpHeaders.AUTHORIZATION, otherToken))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("CV_NOT_FOUND"));
-        mockMvc.perform(get("/cvs").header(HttpHeaders.AUTHORIZATION, otherToken))
+        mockMvc.perform(get("/api/v1/cvs").header(HttpHeaders.AUTHORIZATION, otherToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
     }
@@ -155,7 +155,7 @@ class CvFlowIntegrationTest {
     }
 
     private ResultActions upload(String token) throws Exception {
-        return mockMvc.perform(multipart("/cvs")
+        return mockMvc.perform(multipart("/api/v1/cvs")
                 .file(new MockMultipartFile("file", FILE_NAME, MediaType.APPLICATION_PDF_VALUE, PDF))
                 .header(HttpHeaders.AUTHORIZATION, token));
     }

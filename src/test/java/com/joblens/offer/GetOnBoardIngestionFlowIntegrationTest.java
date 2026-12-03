@@ -154,7 +154,7 @@ class GetOnBoardIngestionFlowIntegrationTest {
                         Map.entry(URL_2, process.configurationId()));
         verify(offerScorer, times(2))
                 .score(any(), argThat(criteria -> criteria.jobPosition().equals("Backend developer")));
-        mockMvc.perform(get("/search-processes/" + process.publicId() + "/offers")
+        mockMvc.perform(get("/api/v1/search-processes/" + process.publicId() + "/offers")
                         .header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(2))
@@ -225,7 +225,7 @@ class GetOnBoardIngestionFlowIntegrationTest {
         String token = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
         Process active = processWithConfiguration(token, "Java roles");
         Process paused = processWithConfiguration(token, "Frontend roles");
-        mockMvc.perform(post("/search-processes/" + paused.publicId() + "/pause")
+        mockMvc.perform(post("/api/v1/search-processes/" + paused.publicId() + "/pause")
                         .header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(status().isOk());
         createSearchProcess(mockMvc, token, "Unconfigured jobs");

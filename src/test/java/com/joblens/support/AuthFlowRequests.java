@@ -20,14 +20,14 @@ public final class AuthFlowRequests {
     }
 
     public static MvcResult registerAndLogin(MockMvc mockMvc, String email, String password) throws Exception {
-        postJson(mockMvc, "/auth/register", credentialsBody(email, password)).andExpect(status().isCreated());
-        return postJson(mockMvc, "/auth/login", credentialsBody(email, password))
+        postJson(mockMvc, "/api/v1/auth/register", credentialsBody(email, password)).andExpect(status().isCreated());
+        return postJson(mockMvc, "/api/v1/auth/login", credentialsBody(email, password))
                 .andExpect(status().isOk())
                 .andReturn();
     }
 
     public static ResultActions deleteAccount(MockMvc mockMvc, String bearer, String password) throws Exception {
-        return mockMvc.perform(delete("/users/me")
+        return mockMvc.perform(delete("/api/v1/users/me")
                 .header(HttpHeaders.AUTHORIZATION, bearer)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""

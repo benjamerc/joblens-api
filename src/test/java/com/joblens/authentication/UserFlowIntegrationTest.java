@@ -74,7 +74,7 @@ class UserFlowIntegrationTest {
         MvcResult loginResult = registerAndLogin(mockMvc, EMAIL, PASSWORD);
         User user = userRepository.findByEmail(EMAIL).orElseThrow();
 
-        mockMvc.perform(get("/users/me").header(HttpHeaders.AUTHORIZATION, bearer(loginResult)))
+        mockMvc.perform(get("/api/v1/users/me").header(HttpHeaders.AUTHORIZATION, bearer(loginResult)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.publicId").value(user.getPublicId().toString()))
                 .andExpect(jsonPath("$.email").value(EMAIL));
@@ -87,7 +87,7 @@ class UserFlowIntegrationTest {
         char replacement = bearer.charAt(signatureStart) == 'A' ? 'B' : 'A';
         String tampered = bearer.substring(0, signatureStart) + replacement + bearer.substring(signatureStart + 1);
 
-        expectUnauthorized(mockMvc.perform(get("/users/me").header(HttpHeaders.AUTHORIZATION, tampered)), "/users/me");
+        expectUnauthorized(mockMvc.perform(get("/api/v1/users/me").header(HttpHeaders.AUTHORIZATION, tampered)), "/api/v1/users/me");
     }
 
     @Test
@@ -98,8 +98,8 @@ class UserFlowIntegrationTest {
                 .signWith(signingKey())
                 .compact();
 
-        expectUnauthorized(mockMvc.perform(get("/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token)),
-                "/users/me");
+        expectUnauthorized(mockMvc.perform(get("/api/v1/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token)),
+                "/api/v1/users/me");
     }
 
     // Real user, valid signature, issuer and subject: only the missing exp can cause the 401.
@@ -113,8 +113,8 @@ class UserFlowIntegrationTest {
                 .signWith(signingKey())
                 .compact();
 
-        expectUnauthorized(mockMvc.perform(get("/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token)),
-                "/users/me");
+        expectUnauthorized(mockMvc.perform(get("/api/v1/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token)),
+                "/api/v1/users/me");
     }
 
     @Test
@@ -122,7 +122,7 @@ class UserFlowIntegrationTest {
         String bearer = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
         deleteAccount(mockMvc, bearer, PASSWORD).andExpect(status().isNoContent());
 
-        expectUnauthorized(mockMvc.perform(get("/users/me").header(HttpHeaders.AUTHORIZATION, bearer)), "/users/me");
+        expectUnauthorized(mockMvc.perform(get("/api/v1/users/me").header(HttpHeaders.AUTHORIZATION, bearer)), "/api/v1/users/me");
     }
 
     @Test
@@ -135,7 +135,7 @@ class UserFlowIntegrationTest {
         MvcResult loginResult = registerAndLogin(mockMvc, EMAIL, PASSWORD);
         String refreshToken = refreshTokenFrom(loginResult);
 
-        mockMvc.perform(put("/users/me/password")
+        mockMvc.perform(put("/api/v1/users/me/password")
                         .header(HttpHeaders.AUTHORIZATION, bearer(loginResult))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -165,11 +165,11 @@ class UserFlowIntegrationTest {
     }
 
     private ResultActions login(String password) throws Exception {
-        return postJson("/auth/login", credentialsBody(password));
+        return postJson("/api/v1/auth/login", credentialsBody(password));
     }
 
     private ResultActions refresh(String refreshToken) throws Exception {
-        return postJson("/auth/refresh", """
+        return postJson("/api/v1/auth/refresh", """
                 {"refreshToken": "%s"}
                 """.formatted(refreshToken));
     }

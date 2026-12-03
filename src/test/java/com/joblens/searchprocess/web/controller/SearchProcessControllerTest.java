@@ -51,10 +51,10 @@ class SearchProcessControllerTest {
 
     private static final UUID SEARCH_PROCESS_ID = UUID.fromString("9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d");
     private static final UUID CV_ID = UUID.fromString("5c4d3e2f-1a0b-4c9d-8e7f-6a5b4c3d2e1f");
-    private static final String ASSIGN_CV_PATH = "/search-processes/" + SEARCH_PROCESS_ID + "/cv/" + CV_ID;
+    private static final String ASSIGN_CV_PATH = "/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/cv/" + CV_ID;
     private static final UUID CONFIGURATION_ID = UUID.fromString("7e6f5a4b-3c2d-4e1f-9a0b-8c7d6e5f4a3b");
     private static final String ASSIGN_CONFIGURATION_PATH =
-            "/search-processes/" + SEARCH_PROCESS_ID + "/configuration/" + CONFIGURATION_ID;
+            "/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/configuration/" + CONFIGURATION_ID;
     private static final String NAME = "Backend jobs";
     private static final String DESCRIPTION = "Java backend roles in Madrid";
     private static final String CREATE_JSON = """
@@ -192,13 +192,13 @@ class SearchProcessControllerTest {
                 .thenThrow(new SearchProcessLimitReachedException());
 
         expectError(postJson(CREATE_JSON), 409, "SEARCH_PROCESS_LIMIT_REACHED",
-                "You have reached the maximum number of search processes allowed", "/search-processes");
+                "You have reached the maximum number of search processes allowed", "/api/v1/search-processes");
     }
 
     @Test
     void create_missingToken_returns401AccessTokenInvalid() throws Exception {
-        expectUnauthorized(mockMvc.perform(post("/search-processes")
-                .contentType(MediaType.APPLICATION_JSON).content(CREATE_JSON)), "/search-processes");
+        expectUnauthorized(mockMvc.perform(post("/api/v1/search-processes")
+                .contentType(MediaType.APPLICATION_JSON).content(CREATE_JSON)), "/api/v1/search-processes");
 
         verifyNoInteractions(searchProcessService);
     }
@@ -212,7 +212,7 @@ class SearchProcessControllerTest {
                 new SearchProcessResponse(otherId, "Frontend jobs", null, SearchProcessStatus.PAUSED, null, null,
                         Instant.parse("2026-01-10T08:00:00Z"), Instant.parse("2026-01-12T09:00:00Z"))));
 
-        mockMvc.perform(authenticated(get("/search-processes")))
+        mockMvc.perform(authenticated(get("/api/v1/search-processes")))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.length()").value(2))
@@ -228,14 +228,14 @@ class SearchProcessControllerTest {
     void list_noProcesses_returns200WithEmptyArray() throws Exception {
         when(searchProcessService.list(AUTHENTICATED_USER)).thenReturn(List.of());
 
-        mockMvc.perform(authenticated(get("/search-processes")))
+        mockMvc.perform(authenticated(get("/api/v1/search-processes")))
                 .andExpect(status().isOk())
                 .andExpect(content().json("[]"));
     }
 
     @Test
     void list_missingToken_returns401AccessTokenInvalid() throws Exception {
-        expectUnauthorized(mockMvc.perform(get("/search-processes")), "/search-processes");
+        expectUnauthorized(mockMvc.perform(get("/api/v1/search-processes")), "/api/v1/search-processes");
 
         verifyNoInteractions(searchProcessService);
     }
@@ -246,14 +246,14 @@ class SearchProcessControllerTest {
     void get_ownProcess_returns200WithProcessAndPassesUserAndPublicId() throws Exception {
         when(searchProcessService.get(AUTHENTICATED_USER, SEARCH_PROCESS_ID)).thenReturn(SEARCH_PROCESS_RESPONSE);
 
-        expectProcessJson(mockMvc.perform(authenticated(get("/search-processes/" + SEARCH_PROCESS_ID)))
+        expectProcessJson(mockMvc.perform(authenticated(get("/api/v1/search-processes/" + SEARCH_PROCESS_ID)))
                 .andExpect(status().isOk()), SEARCH_PROCESS_JSON);
     }
 
     @Test
     void get_invalidPublicId_returns400InvalidRequestParameter() throws Exception {
-        expectError(mockMvc.perform(authenticated(get("/search-processes/not-a-uuid"))), 400,
-                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", "/search-processes/not-a-uuid");
+        expectError(mockMvc.perform(authenticated(get("/api/v1/search-processes/not-a-uuid"))), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", "/api/v1/search-processes/not-a-uuid");
 
         verifyNoInteractions(searchProcessService);
     }
@@ -263,14 +263,14 @@ class SearchProcessControllerTest {
         when(searchProcessService.get(AUTHENTICATED_USER, SEARCH_PROCESS_ID))
                 .thenThrow(new SearchProcessNotFoundException());
 
-        expectError(mockMvc.perform(authenticated(get("/search-processes/" + SEARCH_PROCESS_ID))), 404,
-                "SEARCH_PROCESS_NOT_FOUND", "Search process not found", "/search-processes/" + SEARCH_PROCESS_ID);
+        expectError(mockMvc.perform(authenticated(get("/api/v1/search-processes/" + SEARCH_PROCESS_ID))), 404,
+                "SEARCH_PROCESS_NOT_FOUND", "Search process not found", "/api/v1/search-processes/" + SEARCH_PROCESS_ID);
     }
 
     @Test
     void get_missingToken_returns401AccessTokenInvalid() throws Exception {
-        expectUnauthorized(mockMvc.perform(get("/search-processes/" + SEARCH_PROCESS_ID)),
-                "/search-processes/" + SEARCH_PROCESS_ID);
+        expectUnauthorized(mockMvc.perform(get("/api/v1/search-processes/" + SEARCH_PROCESS_ID)),
+                "/api/v1/search-processes/" + SEARCH_PROCESS_ID);
 
         verifyNoInteractions(searchProcessService);
     }
@@ -296,7 +296,7 @@ class SearchProcessControllerTest {
             """})
     void update_blankOrMissingName_returns400WithNameFieldError(String body) throws Exception {
         ApiErrorAssertions.expectValidationError(putJson(SEARCH_PROCESS_ID, body),
-                        "/search-processes/" + SEARCH_PROCESS_ID)
+                        "/api/v1/search-processes/" + SEARCH_PROCESS_ID)
                 .andExpect(jsonPath("$.details[*].field", hasItem("name")));
 
         verifyNoInteractions(searchProcessService);
@@ -306,7 +306,7 @@ class SearchProcessControllerTest {
     void update_nameLongerThan255_returns400WithNameFieldError() throws Exception {
         ApiErrorAssertions.expectValidationError(putJson(SEARCH_PROCESS_ID, """
                 {"name": "%s"}
-                """.formatted("a".repeat(256))), "/search-processes/" + SEARCH_PROCESS_ID)
+                """.formatted("a".repeat(256))), "/api/v1/search-processes/" + SEARCH_PROCESS_ID)
                 .andExpect(jsonPath("$.details[*].field", hasItem("name")));
 
         verifyNoInteractions(searchProcessService);
@@ -316,7 +316,7 @@ class SearchProcessControllerTest {
     void update_descriptionLongerThan2000_returns400WithDescriptionFieldError() throws Exception {
         ApiErrorAssertions.expectValidationError(putJson(SEARCH_PROCESS_ID, """
                 {"name": "Backend jobs", "description": "%s"}
-                """.formatted("a".repeat(2001))), "/search-processes/" + SEARCH_PROCESS_ID)
+                """.formatted("a".repeat(2001))), "/api/v1/search-processes/" + SEARCH_PROCESS_ID)
                 .andExpect(jsonPath("$.details[*].field", hasItem("description")));
 
         verifyNoInteractions(searchProcessService);
@@ -324,9 +324,9 @@ class SearchProcessControllerTest {
 
     @Test
     void update_invalidPublicId_returns400InvalidRequestParameter() throws Exception {
-        expectError(mockMvc.perform(authenticated(put("/search-processes/not-a-uuid"))
+        expectError(mockMvc.perform(authenticated(put("/api/v1/search-processes/not-a-uuid"))
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_JSON)), 400,
-                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", "/search-processes/not-a-uuid");
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", "/api/v1/search-processes/not-a-uuid");
 
         verifyNoInteractions(searchProcessService);
     }
@@ -337,14 +337,14 @@ class SearchProcessControllerTest {
                 .thenThrow(new SearchProcessNotFoundException());
 
         expectError(putJson(SEARCH_PROCESS_ID, CREATE_JSON), 404,
-                "SEARCH_PROCESS_NOT_FOUND", "Search process not found", "/search-processes/" + SEARCH_PROCESS_ID);
+                "SEARCH_PROCESS_NOT_FOUND", "Search process not found", "/api/v1/search-processes/" + SEARCH_PROCESS_ID);
     }
 
     @Test
     void update_missingToken_returns401AccessTokenInvalid() throws Exception {
-        expectUnauthorized(mockMvc.perform(put("/search-processes/" + SEARCH_PROCESS_ID)
+        expectUnauthorized(mockMvc.perform(put("/api/v1/search-processes/" + SEARCH_PROCESS_ID)
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_JSON)),
-                "/search-processes/" + SEARCH_PROCESS_ID);
+                "/api/v1/search-processes/" + SEARCH_PROCESS_ID);
 
         verifyNoInteractions(searchProcessService);
     }
@@ -355,14 +355,14 @@ class SearchProcessControllerTest {
     void pause_ownProcess_returns200WithProcessAndPassesUserAndPublicId() throws Exception {
         when(searchProcessService.pause(AUTHENTICATED_USER, SEARCH_PROCESS_ID)).thenReturn(PAUSED_RESPONSE);
 
-        expectProcessJson(mockMvc.perform(authenticated(post("/search-processes/" + SEARCH_PROCESS_ID + "/pause")))
+        expectProcessJson(mockMvc.perform(authenticated(post("/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/pause")))
                 .andExpect(status().isOk()), PAUSED_JSON);
     }
 
     @Test
     void pause_invalidPublicId_returns400InvalidRequestParameter() throws Exception {
-        expectError(mockMvc.perform(authenticated(post("/search-processes/not-a-uuid/pause"))), 400,
-                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", "/search-processes/not-a-uuid/pause");
+        expectError(mockMvc.perform(authenticated(post("/api/v1/search-processes/not-a-uuid/pause"))), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", "/api/v1/search-processes/not-a-uuid/pause");
 
         verifyNoInteractions(searchProcessService);
     }
@@ -372,15 +372,15 @@ class SearchProcessControllerTest {
         when(searchProcessService.pause(AUTHENTICATED_USER, SEARCH_PROCESS_ID))
                 .thenThrow(new SearchProcessNotFoundException());
 
-        expectError(mockMvc.perform(authenticated(post("/search-processes/" + SEARCH_PROCESS_ID + "/pause"))), 404,
+        expectError(mockMvc.perform(authenticated(post("/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/pause"))), 404,
                 "SEARCH_PROCESS_NOT_FOUND", "Search process not found",
-                "/search-processes/" + SEARCH_PROCESS_ID + "/pause");
+                "/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/pause");
     }
 
     @Test
     void pause_missingToken_returns401AccessTokenInvalid() throws Exception {
-        expectUnauthorized(mockMvc.perform(post("/search-processes/" + SEARCH_PROCESS_ID + "/pause")),
-                "/search-processes/" + SEARCH_PROCESS_ID + "/pause");
+        expectUnauthorized(mockMvc.perform(post("/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/pause")),
+                "/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/pause");
 
         verifyNoInteractions(searchProcessService);
     }
@@ -391,14 +391,14 @@ class SearchProcessControllerTest {
     void resume_ownProcess_returns200WithProcessAndPassesUserAndPublicId() throws Exception {
         when(searchProcessService.resume(AUTHENTICATED_USER, SEARCH_PROCESS_ID)).thenReturn(SEARCH_PROCESS_RESPONSE);
 
-        expectProcessJson(mockMvc.perform(authenticated(post("/search-processes/" + SEARCH_PROCESS_ID + "/resume")))
+        expectProcessJson(mockMvc.perform(authenticated(post("/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/resume")))
                 .andExpect(status().isOk()), SEARCH_PROCESS_JSON);
     }
 
     @Test
     void resume_invalidPublicId_returns400InvalidRequestParameter() throws Exception {
-        expectError(mockMvc.perform(authenticated(post("/search-processes/not-a-uuid/resume"))), 400,
-                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", "/search-processes/not-a-uuid/resume");
+        expectError(mockMvc.perform(authenticated(post("/api/v1/search-processes/not-a-uuid/resume"))), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", "/api/v1/search-processes/not-a-uuid/resume");
 
         verifyNoInteractions(searchProcessService);
     }
@@ -408,15 +408,15 @@ class SearchProcessControllerTest {
         when(searchProcessService.resume(AUTHENTICATED_USER, SEARCH_PROCESS_ID))
                 .thenThrow(new SearchProcessNotFoundException());
 
-        expectError(mockMvc.perform(authenticated(post("/search-processes/" + SEARCH_PROCESS_ID + "/resume"))), 404,
+        expectError(mockMvc.perform(authenticated(post("/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/resume"))), 404,
                 "SEARCH_PROCESS_NOT_FOUND", "Search process not found",
-                "/search-processes/" + SEARCH_PROCESS_ID + "/resume");
+                "/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/resume");
     }
 
     @Test
     void resume_missingToken_returns401AccessTokenInvalid() throws Exception {
-        expectUnauthorized(mockMvc.perform(post("/search-processes/" + SEARCH_PROCESS_ID + "/resume")),
-                "/search-processes/" + SEARCH_PROCESS_ID + "/resume");
+        expectUnauthorized(mockMvc.perform(post("/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/resume")),
+                "/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/resume");
 
         verifyNoInteractions(searchProcessService);
     }
@@ -434,7 +434,7 @@ class SearchProcessControllerTest {
 
     @Test
     void assignCv_invalidPublicId_returns400InvalidRequestParameter() throws Exception {
-        String path = "/search-processes/not-a-uuid/cv/" + CV_ID;
+        String path = "/api/v1/search-processes/not-a-uuid/cv/" + CV_ID;
 
         expectError(mockMvc.perform(authenticated(put(path))), 400,
                 "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", path);
@@ -444,7 +444,7 @@ class SearchProcessControllerTest {
 
     @Test
     void assignCv_invalidCvPublicId_returns400InvalidRequestParameter() throws Exception {
-        String path = "/search-processes/" + SEARCH_PROCESS_ID + "/cv/not-a-uuid";
+        String path = "/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/cv/not-a-uuid";
 
         expectError(mockMvc.perform(authenticated(put(path))), 400,
                 "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", path);
@@ -492,7 +492,7 @@ class SearchProcessControllerTest {
 
     @Test
     void assignConfiguration_invalidPublicId_returns400InvalidRequestParameter() throws Exception {
-        String path = "/search-processes/not-a-uuid/configuration/" + CONFIGURATION_ID;
+        String path = "/api/v1/search-processes/not-a-uuid/configuration/" + CONFIGURATION_ID;
 
         expectError(mockMvc.perform(authenticated(put(path))), 400,
                 "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", path);
@@ -502,7 +502,7 @@ class SearchProcessControllerTest {
 
     @Test
     void assignConfiguration_invalidConfigurationPublicId_returns400InvalidRequestParameter() throws Exception {
-        String path = "/search-processes/" + SEARCH_PROCESS_ID + "/configuration/not-a-uuid";
+        String path = "/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/configuration/not-a-uuid";
 
         expectError(mockMvc.perform(authenticated(put(path))), 400,
                 "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", path);
@@ -540,7 +540,7 @@ class SearchProcessControllerTest {
 
     @Test
     void delete_ownProcess_returns204AndPassesUserAndPublicId() throws Exception {
-        mockMvc.perform(authenticated(delete("/search-processes/" + SEARCH_PROCESS_ID)))
+        mockMvc.perform(authenticated(delete("/api/v1/search-processes/" + SEARCH_PROCESS_ID)))
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
 
@@ -549,8 +549,8 @@ class SearchProcessControllerTest {
 
     @Test
     void delete_invalidPublicId_returns400InvalidRequestParameter() throws Exception {
-        expectError(mockMvc.perform(authenticated(delete("/search-processes/not-a-uuid"))), 400,
-                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", "/search-processes/not-a-uuid");
+        expectError(mockMvc.perform(authenticated(delete("/api/v1/search-processes/not-a-uuid"))), 400,
+                "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", "/api/v1/search-processes/not-a-uuid");
 
         verifyNoInteractions(searchProcessService);
     }
@@ -560,25 +560,25 @@ class SearchProcessControllerTest {
         doThrow(new SearchProcessNotFoundException()).when(searchProcessService)
                 .delete(AUTHENTICATED_USER, SEARCH_PROCESS_ID);
 
-        expectError(mockMvc.perform(authenticated(delete("/search-processes/" + SEARCH_PROCESS_ID))), 404,
-                "SEARCH_PROCESS_NOT_FOUND", "Search process not found", "/search-processes/" + SEARCH_PROCESS_ID);
+        expectError(mockMvc.perform(authenticated(delete("/api/v1/search-processes/" + SEARCH_PROCESS_ID))), 404,
+                "SEARCH_PROCESS_NOT_FOUND", "Search process not found", "/api/v1/search-processes/" + SEARCH_PROCESS_ID);
     }
 
     @Test
     void delete_missingToken_returns401AccessTokenInvalid() throws Exception {
-        expectUnauthorized(mockMvc.perform(delete("/search-processes/" + SEARCH_PROCESS_ID)),
-                "/search-processes/" + SEARCH_PROCESS_ID);
+        expectUnauthorized(mockMvc.perform(delete("/api/v1/search-processes/" + SEARCH_PROCESS_ID)),
+                "/api/v1/search-processes/" + SEARCH_PROCESS_ID);
 
         verifyNoInteractions(searchProcessService);
     }
 
     private ResultActions postJson(String body) throws Exception {
-        return mockMvc.perform(authenticated(post("/search-processes"))
+        return mockMvc.perform(authenticated(post("/api/v1/search-processes"))
                 .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     private ResultActions putJson(UUID publicId, String body) throws Exception {
-        return mockMvc.perform(authenticated(put("/search-processes/" + publicId))
+        return mockMvc.perform(authenticated(put("/api/v1/search-processes/" + publicId))
                 .contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
@@ -589,6 +589,6 @@ class SearchProcessControllerTest {
     }
 
     private ResultActions expectValidationError(ResultActions result) throws Exception {
-        return ApiErrorAssertions.expectValidationError(result, "/search-processes");
+        return ApiErrorAssertions.expectValidationError(result, "/api/v1/search-processes");
     }
 }

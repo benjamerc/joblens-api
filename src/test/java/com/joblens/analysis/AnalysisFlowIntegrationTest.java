@@ -200,7 +200,7 @@ class AnalysisFlowIntegrationTest {
         postAnalysis(token, deleted).andExpect(status().isCreated());
         postAnalysis(token, kept).andExpect(status().isCreated());
 
-        mockMvc.perform(delete("/search-processes/{publicId}", deleted.searchProcessPublicId())
+        mockMvc.perform(delete("/api/v1/search-processes/{publicId}", deleted.searchProcessPublicId())
                         .header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(status().isNoContent());
 
@@ -229,7 +229,7 @@ class AnalysisFlowIntegrationTest {
     private AnalysableProcess analysableProcess(String token) throws Exception {
         String searchProcessPublicId = createSearchProcess(mockMvc, token, "Backend jobs").toString();
         String configurationPublicId = publicIdFrom(mockMvc.perform(
-                        post("/search-processes/{searchProcessPublicId}/configurations", searchProcessPublicId)
+                        post("/api/v1/search-processes/{searchProcessPublicId}/configurations", searchProcessPublicId)
                                 .header(HttpHeaders.AUTHORIZATION, token)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
@@ -260,7 +260,7 @@ class AnalysisFlowIntegrationTest {
                 insert into cv (public_id, file_name, content, storage_key, user_account_id, created_at)
                 values (?, ?, ?, ?, ?, now())""",
                 cvPublicId, fileName, CV_TEXT, UUID.randomUUID().toString(), userId);
-        mockMvc.perform(put("/search-processes/{publicId}/cv/{cvPublicId}", searchProcessPublicId, cvPublicId)
+        mockMvc.perform(put("/api/v1/search-processes/{publicId}/cv/{cvPublicId}", searchProcessPublicId, cvPublicId)
                         .header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(status().isOk());
         return cvPublicId;
@@ -289,7 +289,7 @@ class AnalysisFlowIntegrationTest {
     }
 
     private static String analysesPath(AnalysableProcess process) {
-        return "/search-processes/" + process.searchProcessPublicId() + "/offers/" + process.offerPublicId()
+        return "/api/v1/search-processes/" + process.searchProcessPublicId() + "/offers/" + process.offerPublicId()
                 + "/analyses";
     }
 

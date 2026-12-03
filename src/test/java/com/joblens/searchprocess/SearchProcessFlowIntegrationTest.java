@@ -162,7 +162,7 @@ class SearchProcessFlowIntegrationTest {
     void get_otherUsersProcess_returns404SearchProcessNotFound() throws Exception {
         UUID publicId = searchProcessService.create(insertUser("owner@example.com"), NAME, DESCRIPTION).publicId();
         String otherToken = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
-        String path = "/search-processes/" + publicId;
+        String path = "/api/v1/search-processes/" + publicId;
 
         expectError(mockMvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, otherToken)), 404,
                 "SEARCH_PROCESS_NOT_FOUND", "Search process not found", path);
@@ -172,7 +172,7 @@ class SearchProcessFlowIntegrationTest {
     void update_otherUsersProcess_returns404AndKeepsStoredName() throws Exception {
         UUID publicId = searchProcessService.create(insertUser("owner@example.com"), NAME, DESCRIPTION).publicId();
         String otherToken = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
-        String path = "/search-processes/" + publicId;
+        String path = "/api/v1/search-processes/" + publicId;
 
         expectError(mockMvc.perform(put(path)
                         .header(HttpHeaders.AUTHORIZATION, otherToken)
@@ -189,7 +189,7 @@ class SearchProcessFlowIntegrationTest {
     void delete_otherUsersProcess_returns404AndKeepsRow() throws Exception {
         UUID publicId = searchProcessService.create(insertUser("owner@example.com"), NAME, DESCRIPTION).publicId();
         String otherToken = bearer(registerAndLogin(mockMvc, EMAIL, PASSWORD));
-        String path = "/search-processes/" + publicId;
+        String path = "/api/v1/search-processes/" + publicId;
 
         expectError(mockMvc.perform(delete(path).header(HttpHeaders.AUTHORIZATION, otherToken)), 404,
                 "SEARCH_PROCESS_NOT_FOUND", "Search process not found", path);
@@ -203,7 +203,7 @@ class SearchProcessFlowIntegrationTest {
         UUID publicId = searchProcessService.create(userByEmail(EMAIL), NAME, DESCRIPTION).publicId();
         UUID otherUsersCv = jdbcTemplate.queryForObject("select public_id from cv where id = ?", UUID.class,
                 insertCv(insertUser("other@example.com").id()));
-        String path = "/search-processes/" + publicId + "/cv/" + otherUsersCv;
+        String path = "/api/v1/search-processes/" + publicId + "/cv/" + otherUsersCv;
 
         expectError(mockMvc.perform(put(path).header(HttpHeaders.AUTHORIZATION, token)), 404,
                 "CV_NOT_FOUND", "CV not found", path);
@@ -218,7 +218,7 @@ class SearchProcessFlowIntegrationTest {
         AuthenticatedUser owner = userByEmail(EMAIL);
         UUID publicId = searchProcessService.create(owner, NAME, DESCRIPTION).publicId();
         UUID otherProcess = searchProcessService.create(owner, "Frontend jobs", null).publicId();
-        String path = "/search-processes/" + publicId + "/configuration/" + insertConfiguration(otherProcess);
+        String path = "/api/v1/search-processes/" + publicId + "/configuration/" + insertConfiguration(otherProcess);
 
         expectError(mockMvc.perform(put(path).header(HttpHeaders.AUTHORIZATION, token)), 404,
                 "CONFIGURATION_NOT_FOUND", "Configuration not found", path);
@@ -277,7 +277,7 @@ class SearchProcessFlowIntegrationTest {
         assertThat(jdbcTemplate.queryForObject(
                 "select user_account_id from search_process where public_id = ?", Long.class, publicId))
                 .isEqualTo(userByEmail(EMAIL).id());
-        mockMvc.perform(get("/search-processes").header(HttpHeaders.AUTHORIZATION, token))
+        mockMvc.perform(get("/api/v1/search-processes").header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].publicId").value(publicId.toString()));
@@ -291,7 +291,7 @@ class SearchProcessFlowIntegrationTest {
         }
 
         expectError(postSearchProcess(mockMvc, token, NAME), 409, "SEARCH_PROCESS_LIMIT_REACHED",
-                "You have reached the maximum number of search processes allowed", "/search-processes");
+                "You have reached the maximum number of search processes allowed", "/api/v1/search-processes");
 
         assertThat(countRows("search_process")).isEqualTo(searchProcessProperties.maxPerUser());
     }
@@ -304,7 +304,7 @@ class SearchProcessFlowIntegrationTest {
         UUID cvPublicId = jdbcTemplate.queryForObject("select public_id from cv where id = ?", UUID.class, cvId);
         UUID configurationPublicId = insertConfiguration(publicId);
 
-        mockMvc.perform(put("/search-processes/{publicId}/cv/{cvPublicId}", publicId, cvPublicId)
+        mockMvc.perform(put("/api/v1/search-processes/{publicId}/cv/{cvPublicId}", publicId, cvPublicId)
                         .header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.cvPublicId").value(cvPublicId.toString()));
@@ -314,7 +314,7 @@ class SearchProcessFlowIntegrationTest {
                 .andExpect(jsonPath("$.cvPublicId").value(cvPublicId.toString()));
 
         assertThat(storedCvId(publicId)).isEqualTo(cvId);
-        mockMvc.perform(get("/search-processes/{publicId}", publicId).header(HttpHeaders.AUTHORIZATION, token))
+        mockMvc.perform(get("/api/v1/search-processes/{publicId}", publicId).header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentConfigurationPublicId").value(configurationPublicId.toString()))
                 .andExpect(jsonPath("$.cvPublicId").value(cvPublicId.toString()));
@@ -341,7 +341,7 @@ class SearchProcessFlowIntegrationTest {
         UUID active = createSearchProcess(mockMvc, token, "Frontend jobs");
         linkCurrentConfiguration(paused, insertConfiguration(paused));
 
-        mockMvc.perform(post("/search-processes/{publicId}/pause", paused).header(HttpHeaders.AUTHORIZATION, token))
+        mockMvc.perform(post("/api/v1/search-processes/{publicId}/pause", paused).header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PAUSED"));
 
@@ -356,10 +356,10 @@ class SearchProcessFlowIntegrationTest {
         UUID publicId = createSearchProcess(mockMvc, token, NAME);
         linkCurrentConfiguration(publicId, insertConfiguration(publicId));
         Long configurationId = storedCurrentConfigurationId(publicId);
-        mockMvc.perform(post("/search-processes/{publicId}/pause", publicId).header(HttpHeaders.AUTHORIZATION, token))
+        mockMvc.perform(post("/api/v1/search-processes/{publicId}/pause", publicId).header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(post("/search-processes/{publicId}/resume", publicId).header(HttpHeaders.AUTHORIZATION, token))
+        mockMvc.perform(post("/api/v1/search-processes/{publicId}/resume", publicId).header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ACTIVE"));
 
@@ -384,7 +384,7 @@ class SearchProcessFlowIntegrationTest {
         insertEvaluationAndFavourite(sibling, offerId);
         insertEvaluationAndFavourite(foreign, offerId);
 
-        mockMvc.perform(delete("/search-processes/{publicId}", deleted).header(HttpHeaders.AUTHORIZATION, token))
+        mockMvc.perform(delete("/api/v1/search-processes/{publicId}", deleted).header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(status().isNoContent());
 
         assertThat(jdbcTemplate.queryForList("select search_process_id from search_process_offer", Long.class))

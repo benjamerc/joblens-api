@@ -108,16 +108,16 @@ class CvControllerTest {
 
     @Test
     void upload_missingFilePart_returns400MissingRequestPart() throws Exception {
-        expectError(mockMvc.perform(authenticated(multipart("/cvs"))),
-                400, "MISSING_REQUEST_PART", "Missing required request part", "/cvs");
+        expectError(mockMvc.perform(authenticated(multipart("/api/v1/cvs"))),
+                400, "MISSING_REQUEST_PART", "Missing required request part", "/api/v1/cvs");
 
         verifyNoInteractions(cvService);
     }
 
     @Test
     void upload_nonMultipartRequest_returns415UnsupportedMediaType() throws Exception {
-        expectError(mockMvc.perform(authenticated(post("/cvs")).contentType(MediaType.APPLICATION_JSON).content("{}")),
-                415, "UNSUPPORTED_MEDIA_TYPE", "Content type not supported", "/cvs")
+        expectError(mockMvc.perform(authenticated(post("/api/v1/cvs")).contentType(MediaType.APPLICATION_JSON).content("{}")),
+                415, "UNSUPPORTED_MEDIA_TYPE", "Content type not supported", "/api/v1/cvs")
                 .andExpect(header().string(HttpHeaders.ACCEPT, containsString(MediaType.MULTIPART_FORM_DATA_VALUE)));
 
         verifyNoInteractions(cvService);
@@ -129,12 +129,12 @@ class CvControllerTest {
         when(cvService.upload(eq(AUTHENTICATED_USER), any()))
                 .thenThrow(new MaxUploadSizeExceededException(4 * 1024 * 1024));
 
-        expectError(upload(), 413, "CV_FILE_SIZE_EXCEEDED", "The CV file exceeds the maximum allowed size", "/cvs");
+        expectError(upload(), 413, "CV_FILE_SIZE_EXCEEDED", "The CV file exceeds the maximum allowed size", "/api/v1/cvs");
     }
 
     @Test
     void upload_missingToken_returns401AccessTokenInvalid() throws Exception {
-        expectUnauthorized(mockMvc.perform(multipart("/cvs").file(pdfFile())), "/cvs");
+        expectUnauthorized(mockMvc.perform(multipart("/api/v1/cvs").file(pdfFile())), "/api/v1/cvs");
 
         verifyNoInteractions(cvService);
     }
@@ -145,7 +145,7 @@ class CvControllerTest {
                                                  String message) throws Exception {
         when(cvService.upload(eq(AUTHENTICATED_USER), any())).thenThrow(exception);
 
-        expectError(upload(), status, code, message, "/cvs");
+        expectError(upload(), status, code, message, "/api/v1/cvs");
     }
 
     // Only the ErrorCode message is returned, never the exception detail.
@@ -183,7 +183,7 @@ class CvControllerTest {
         when(cvService.list(AUTHENTICATED_USER)).thenReturn(List.of(CV_RESPONSE,
                 new CvResponse(otherId, "other.pdf", Instant.parse("2026-01-10T08:00:00Z"))));
 
-        mockMvc.perform(authenticated(get("/cvs")))
+        mockMvc.perform(authenticated(get("/api/v1/cvs")))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.length()").value(2))
@@ -198,14 +198,14 @@ class CvControllerTest {
     void list_noCvs_returns200WithEmptyArray() throws Exception {
         when(cvService.list(AUTHENTICATED_USER)).thenReturn(List.of());
 
-        mockMvc.perform(authenticated(get("/cvs")))
+        mockMvc.perform(authenticated(get("/api/v1/cvs")))
                 .andExpect(status().isOk())
                 .andExpect(content().json("[]"));
     }
 
     @Test
     void list_missingToken_returns401AccessTokenInvalid() throws Exception {
-        expectUnauthorized(mockMvc.perform(get("/cvs")), "/cvs");
+        expectUnauthorized(mockMvc.perform(get("/api/v1/cvs")), "/api/v1/cvs");
 
         verifyNoInteractions(cvService);
     }
@@ -217,7 +217,7 @@ class CvControllerTest {
         when(cvService.getFile(AUTHENTICATED_USER, CV_ID))
                 .thenReturn(new CvFile("Currículum Ana Pérez.pdf", new ByteArrayInputStream(BYTES)));
 
-        mockMvc.perform(authenticated(get("/cvs/" + CV_ID)))
+        mockMvc.perform(authenticated(get("/api/v1/cvs/" + CV_ID)))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType(MediaType.APPLICATION_PDF))
                 .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION,
@@ -228,8 +228,8 @@ class CvControllerTest {
 
     @Test
     void getFile_invalidPublicId_returns400InvalidRequestParameter() throws Exception {
-        expectError(mockMvc.perform(authenticated(get("/cvs/not-a-uuid"))), 400, "INVALID_REQUEST_PARAMETER",
-                "Invalid request parameter value", "/cvs/not-a-uuid");
+        expectError(mockMvc.perform(authenticated(get("/api/v1/cvs/not-a-uuid"))), 400, "INVALID_REQUEST_PARAMETER",
+                "Invalid request parameter value", "/api/v1/cvs/not-a-uuid");
 
         verifyNoInteractions(cvService);
     }
@@ -238,13 +238,13 @@ class CvControllerTest {
     void getFile_cvNotFound_returns404CvNotFound() throws Exception {
         when(cvService.getFile(AUTHENTICATED_USER, CV_ID)).thenThrow(new CvNotFoundException());
 
-        expectError(mockMvc.perform(authenticated(get("/cvs/" + CV_ID))), 404, "CV_NOT_FOUND",
-                "CV not found", "/cvs/" + CV_ID);
+        expectError(mockMvc.perform(authenticated(get("/api/v1/cvs/" + CV_ID))), 404, "CV_NOT_FOUND",
+                "CV not found", "/api/v1/cvs/" + CV_ID);
     }
 
     @Test
     void getFile_missingToken_returns401AccessTokenInvalid() throws Exception {
-        expectUnauthorized(mockMvc.perform(get("/cvs/" + CV_ID)), "/cvs/" + CV_ID);
+        expectUnauthorized(mockMvc.perform(get("/api/v1/cvs/" + CV_ID)), "/api/v1/cvs/" + CV_ID);
 
         verifyNoInteractions(cvService);
     }
@@ -254,6 +254,6 @@ class CvControllerTest {
     }
 
     private ResultActions upload() throws Exception {
-        return mockMvc.perform(authenticated(multipart("/cvs").file(pdfFile())));
+        return mockMvc.perform(authenticated(multipart("/api/v1/cvs").file(pdfFile())));
     }
 }

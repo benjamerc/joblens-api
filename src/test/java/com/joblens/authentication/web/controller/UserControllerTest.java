@@ -82,7 +82,7 @@ class UserControllerTest {
     void getAccount_authenticated_returns200WithUser() throws Exception {
         when(userService.getAccount(AUTHENTICATED_USER)).thenReturn(USER_RESPONSE);
 
-        mockMvc.perform(authenticated(get("/users/me")))
+        mockMvc.perform(authenticated(get("/api/v1/users/me")))
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.publicId").value(PUBLIC_ID.toString()))
@@ -97,13 +97,13 @@ class UserControllerTest {
     void getAccount_userNotFound_returns404UserNotFound() throws Exception {
         when(userService.getAccount(AUTHENTICATED_USER)).thenThrow(new UserNotFoundException());
 
-        expectError(mockMvc.perform(authenticated(get("/users/me"))), 404, "USER_NOT_FOUND",
-                "User not found", "/users/me");
+        expectError(mockMvc.perform(authenticated(get("/api/v1/users/me"))), 404, "USER_NOT_FOUND",
+                "User not found", "/api/v1/users/me");
     }
 
     @Test
     void getAccount_missingToken_returns401AccessTokenInvalid() throws Exception {
-        expectUnauthorized(mockMvc.perform(get("/users/me")), "/users/me");
+        expectUnauthorized(mockMvc.perform(get("/api/v1/users/me")), "/api/v1/users/me");
 
         verifyNoInteractions(userService);
     }
@@ -112,16 +112,16 @@ class UserControllerTest {
     void getAccount_invalidToken_returns401AccessTokenInvalid() throws Exception {
         when(accessTokenAuthenticator.authenticate("invalid-token")).thenReturn(Optional.empty());
 
-        expectUnauthorized(mockMvc.perform(get("/users/me")
-                .header(HttpHeaders.AUTHORIZATION, "Bearer invalid-token")), "/users/me");
+        expectUnauthorized(mockMvc.perform(get("/api/v1/users/me")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer invalid-token")), "/api/v1/users/me");
 
         verifyNoInteractions(userService);
     }
 
     @Test
     void getAccount_nonBearerAuthorizationHeader_returns401AccessTokenInvalid() throws Exception {
-        expectUnauthorized(mockMvc.perform(get("/users/me")
-                .header(HttpHeaders.AUTHORIZATION, "Basic dXNlcjpwYXNz")), "/users/me");
+        expectUnauthorized(mockMvc.perform(get("/api/v1/users/me")
+                .header(HttpHeaders.AUTHORIZATION, "Basic dXNlcjpwYXNz")), "/api/v1/users/me");
 
         verifyNoInteractions(userService);
     }
@@ -130,7 +130,7 @@ class UserControllerTest {
 
     @Test
     void changePassword_validRequest_returns204AndChangesPassword() throws Exception {
-        putJson("/users/me/password", CHANGE_PASSWORD_JSON)
+        putJson("/api/v1/users/me/password", CHANGE_PASSWORD_JSON)
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
 
@@ -142,8 +142,8 @@ class UserControllerTest {
         doThrow(new InvalidCurrentPasswordException()).when(userService)
                 .changePassword(AUTHENTICATED_USER, PASSWORD, NEW_PASSWORD);
 
-        expectError(putJson("/users/me/password", CHANGE_PASSWORD_JSON), 400, "INVALID_CURRENT_PASSWORD",
-                "The current password is incorrect", "/users/me/password");
+        expectError(putJson("/api/v1/users/me/password", CHANGE_PASSWORD_JSON), 400, "INVALID_CURRENT_PASSWORD",
+                "The current password is incorrect", "/api/v1/users/me/password");
     }
 
     @Test
@@ -151,10 +151,10 @@ class UserControllerTest {
         doThrow(new NewPasswordSameAsCurrentException()).when(userService)
                 .changePassword(AUTHENTICATED_USER, PASSWORD, PASSWORD);
 
-        expectError(putJson("/users/me/password", """
+        expectError(putJson("/api/v1/users/me/password", """
                 {"currentPassword": "secret-password", "newPassword": "secret-password"}
                 """), 400, "NEW_PASSWORD_SAME_AS_CURRENT",
-                "The new password must be different from the current one", "/users/me/password");
+                "The new password must be different from the current one", "/api/v1/users/me/password");
     }
 
     @Test
@@ -162,15 +162,15 @@ class UserControllerTest {
         doThrow(new UserNotFoundException()).when(userService)
                 .changePassword(AUTHENTICATED_USER, PASSWORD, NEW_PASSWORD);
 
-        expectError(putJson("/users/me/password", CHANGE_PASSWORD_JSON), 404, "USER_NOT_FOUND",
-                "User not found", "/users/me/password");
+        expectError(putJson("/api/v1/users/me/password", CHANGE_PASSWORD_JSON), 404, "USER_NOT_FOUND",
+                "User not found", "/api/v1/users/me/password");
     }
 
     @Test
     void changePassword_newPasswordShorterThan8_returns400WithNewPasswordFieldError() throws Exception {
-        expectValidationError(putJson("/users/me/password", """
+        expectValidationError(putJson("/api/v1/users/me/password", """
                 {"currentPassword": "secret-password", "newPassword": "1234567"}
-                """), "/users/me/password")
+                """), "/api/v1/users/me/password")
                 .andExpect(jsonPath("$.details[*].field", hasItem("newPassword")));
 
         verifyNoInteractions(userService);
@@ -178,9 +178,9 @@ class UserControllerTest {
 
     @Test
     void changePassword_newPasswordShorterThan8_returns400WithAtLeastMessage() throws Exception {
-        expectValidationError(putJson("/users/me/password", """
+        expectValidationError(putJson("/api/v1/users/me/password", """
                 {"currentPassword": "secret-password", "newPassword": "1234567"}
-                """), "/users/me/password")
+                """), "/api/v1/users/me/password")
                 .andExpect(jsonPath("$.details[*].field", hasItem("newPassword")))
                 .andExpect(jsonPath("$.details[*].message", hasItem("size must be at least 8")));
 
@@ -189,9 +189,9 @@ class UserControllerTest {
 
     @Test
     void changePassword_newPasswordLongerThan72_returns400WithNewPasswordFieldError() throws Exception {
-        expectValidationError(putJson("/users/me/password", """
+        expectValidationError(putJson("/api/v1/users/me/password", """
                 {"currentPassword": "secret-password", "newPassword": "%s"}
-                """.formatted("a".repeat(73))), "/users/me/password")
+                """.formatted("a".repeat(73))), "/api/v1/users/me/password")
                 .andExpect(jsonPath("$.details[*].field", hasItem("newPassword")));
 
         verifyNoInteractions(userService);
@@ -202,7 +202,7 @@ class UserControllerTest {
     void changePassword_newPasswordAtLengthBoundary_returns204(int length) throws Exception {
         String newPassword = "a".repeat(length);
 
-        putJson("/users/me/password", """
+        putJson("/api/v1/users/me/password", """
                 {"currentPassword": "secret-password", "newPassword": "%s"}
                 """.formatted(newPassword))
                 .andExpect(status().isNoContent());
@@ -213,9 +213,9 @@ class UserControllerTest {
     @Test
     void changePassword_newPasswordOver72BytesWithMultibyteChars_returns400WithNewPasswordFieldError()
             throws Exception {
-        expectValidationError(putJson("/users/me/password", """
+        expectValidationError(putJson("/api/v1/users/me/password", """
                 {"currentPassword": "secret-password", "newPassword": "%s"}
-                """.formatted(PASSWORD_OF_73_BYTES)), "/users/me/password")
+                """.formatted(PASSWORD_OF_73_BYTES)), "/api/v1/users/me/password")
                 .andExpect(jsonPath("$.details[*].field", hasItem("newPassword")));
 
         verifyNoInteractions(userService);
@@ -223,7 +223,7 @@ class UserControllerTest {
 
     @Test
     void changePassword_newPasswordOf72BytesWithMultibyteChars_returns204() throws Exception {
-        putJson("/users/me/password", """
+        putJson("/api/v1/users/me/password", """
                 {"currentPassword": "secret-password", "newPassword": "%s"}
                 """.formatted(PASSWORD_OF_72_BYTES))
                 .andExpect(status().isNoContent());
@@ -233,7 +233,7 @@ class UserControllerTest {
 
     @Test
     void changePassword_shortCurrentPassword_doesNotApplyMinSizeConstraint() throws Exception {
-        putJson("/users/me/password", """
+        putJson("/api/v1/users/me/password", """
                 {"currentPassword": "short", "newPassword": "new-secret-password"}
                 """)
                 .andExpect(status().isNoContent());
@@ -243,9 +243,9 @@ class UserControllerTest {
 
     @Test
     void changePassword_currentPasswordLongerThan72_returns400WithCurrentPasswordFieldError() throws Exception {
-        expectValidationError(putJson("/users/me/password", """
+        expectValidationError(putJson("/api/v1/users/me/password", """
                 {"currentPassword": "%s", "newPassword": "new-secret-password"}
-                """.formatted("a".repeat(73))), "/users/me/password")
+                """.formatted("a".repeat(73))), "/api/v1/users/me/password")
                 .andExpect(jsonPath("$.details[*].field", hasItem("currentPassword")));
 
         verifyNoInteractions(userService);
@@ -254,9 +254,9 @@ class UserControllerTest {
     @Test
     void changePassword_currentPasswordOver72BytesWithMultibyteChars_returns400WithCurrentPasswordFieldError()
             throws Exception {
-        expectValidationError(putJson("/users/me/password", """
+        expectValidationError(putJson("/api/v1/users/me/password", """
                 {"currentPassword": "%s", "newPassword": "new-secret-password"}
-                """.formatted(PASSWORD_OF_73_BYTES)), "/users/me/password")
+                """.formatted(PASSWORD_OF_73_BYTES)), "/api/v1/users/me/password")
                 .andExpect(jsonPath("$.details[*].field", hasItem("currentPassword")));
 
         verifyNoInteractions(userService);
@@ -264,7 +264,7 @@ class UserControllerTest {
 
     @Test
     void changePassword_currentPasswordOf72BytesWithMultibyteChars_returns204() throws Exception {
-        putJson("/users/me/password", """
+        putJson("/api/v1/users/me/password", """
                 {"currentPassword": "%s", "newPassword": "new-secret-password"}
                 """.formatted(PASSWORD_OF_72_BYTES))
                 .andExpect(status().isNoContent());
@@ -274,9 +274,9 @@ class UserControllerTest {
 
     @Test
     void changePassword_blankFields_returns400WithBothFieldErrors() throws Exception {
-        expectValidationError(putJson("/users/me/password", """
+        expectValidationError(putJson("/api/v1/users/me/password", """
                 {"currentPassword": " ", "newPassword": " "}
-                """), "/users/me/password")
+                """), "/api/v1/users/me/password")
                 .andExpect(jsonPath("$.details[*].field", hasItems("currentPassword", "newPassword")));
 
         verifyNoInteractions(userService);
@@ -284,7 +284,7 @@ class UserControllerTest {
 
     @Test
     void changePassword_missingFields_returns400WithBothFieldErrors() throws Exception {
-        expectValidationError(putJson("/users/me/password", "{}"), "/users/me/password")
+        expectValidationError(putJson("/api/v1/users/me/password", "{}"), "/api/v1/users/me/password")
                 .andExpect(jsonPath("$.details[*].field", hasItems("currentPassword", "newPassword")));
 
         verifyNoInteractions(userService);
@@ -292,8 +292,8 @@ class UserControllerTest {
 
     @Test
     void changePassword_malformedJson_returns400InvalidRequestBody() throws Exception {
-        expectError(putJson("/users/me/password", "{\"currentPassword\": "), 400, "INVALID_REQUEST_BODY",
-                "Malformed JSON in request body", "/users/me/password")
+        expectError(putJson("/api/v1/users/me/password", "{\"currentPassword\": "), 400, "INVALID_REQUEST_BODY",
+                "Malformed JSON in request body", "/api/v1/users/me/password")
                 .andExpect(jsonPath("$.details").doesNotExist());
 
         verifyNoInteractions(userService);
@@ -301,8 +301,8 @@ class UserControllerTest {
 
     @Test
     void changePassword_missingToken_returns401AccessTokenInvalid() throws Exception {
-        expectUnauthorized(mockMvc.perform(put("/users/me/password")
-                .contentType(MediaType.APPLICATION_JSON).content(CHANGE_PASSWORD_JSON)), "/users/me/password");
+        expectUnauthorized(mockMvc.perform(put("/api/v1/users/me/password")
+                .contentType(MediaType.APPLICATION_JSON).content(CHANGE_PASSWORD_JSON)), "/api/v1/users/me/password");
 
         verifyNoInteractions(userService);
     }
@@ -311,7 +311,7 @@ class UserControllerTest {
 
     @Test
     void deleteAccount_validRequest_returns204AndDeletesAccount() throws Exception {
-        deleteJson("/users/me", DELETE_ACCOUNT_JSON)
+        deleteJson("/api/v1/users/me", DELETE_ACCOUNT_JSON)
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
 
@@ -323,23 +323,23 @@ class UserControllerTest {
         doThrow(new InvalidCurrentPasswordException()).when(userService)
                 .deleteAccount(AUTHENTICATED_USER, PASSWORD);
 
-        expectError(deleteJson("/users/me", DELETE_ACCOUNT_JSON), 400, "INVALID_CURRENT_PASSWORD",
-                "The current password is incorrect", "/users/me");
+        expectError(deleteJson("/api/v1/users/me", DELETE_ACCOUNT_JSON), 400, "INVALID_CURRENT_PASSWORD",
+                "The current password is incorrect", "/api/v1/users/me");
     }
 
     @Test
     void deleteAccount_userNotFound_returns404UserNotFound() throws Exception {
         doThrow(new UserNotFoundException()).when(userService).deleteAccount(AUTHENTICATED_USER, PASSWORD);
 
-        expectError(deleteJson("/users/me", DELETE_ACCOUNT_JSON), 404, "USER_NOT_FOUND",
-                "User not found", "/users/me");
+        expectError(deleteJson("/api/v1/users/me", DELETE_ACCOUNT_JSON), 404, "USER_NOT_FOUND",
+                "User not found", "/api/v1/users/me");
     }
 
     @Test
     void deleteAccount_blankPassword_returns400WithPasswordFieldError() throws Exception {
-        expectValidationError(deleteJson("/users/me", """
+        expectValidationError(deleteJson("/api/v1/users/me", """
                 {"password": ""}
-                """), "/users/me")
+                """), "/api/v1/users/me")
                 .andExpect(jsonPath("$.details[*].field", hasItem("password")));
 
         verifyNoInteractions(userService);
@@ -347,7 +347,7 @@ class UserControllerTest {
 
     @Test
     void deleteAccount_missingPassword_returns400WithPasswordFieldError() throws Exception {
-        expectValidationError(deleteJson("/users/me", "{}"), "/users/me")
+        expectValidationError(deleteJson("/api/v1/users/me", "{}"), "/api/v1/users/me")
                 .andExpect(jsonPath("$.details[*].field", hasItem("password")));
 
         verifyNoInteractions(userService);
@@ -355,9 +355,9 @@ class UserControllerTest {
 
     @Test
     void deleteAccount_passwordLongerThan72_returns400WithPasswordFieldError() throws Exception {
-        expectValidationError(deleteJson("/users/me", """
+        expectValidationError(deleteJson("/api/v1/users/me", """
                 {"password": "%s"}
-                """.formatted("a".repeat(73))), "/users/me")
+                """.formatted("a".repeat(73))), "/api/v1/users/me")
                 .andExpect(jsonPath("$.details[*].field", hasItem("password")));
 
         verifyNoInteractions(userService);
@@ -365,9 +365,9 @@ class UserControllerTest {
 
     @Test
     void deleteAccount_passwordOver72BytesWithMultibyteChars_returns400WithPasswordFieldError() throws Exception {
-        expectValidationError(deleteJson("/users/me", """
+        expectValidationError(deleteJson("/api/v1/users/me", """
                 {"password": "%s"}
-                """.formatted(PASSWORD_OF_73_BYTES)), "/users/me")
+                """.formatted(PASSWORD_OF_73_BYTES)), "/api/v1/users/me")
                 .andExpect(jsonPath("$.details[*].field", hasItem("password")));
 
         verifyNoInteractions(userService);
@@ -375,7 +375,7 @@ class UserControllerTest {
 
     @Test
     void deleteAccount_passwordOf72BytesWithMultibyteChars_returns204() throws Exception {
-        deleteJson("/users/me", """
+        deleteJson("/api/v1/users/me", """
                 {"password": "%s"}
                 """.formatted(PASSWORD_OF_72_BYTES))
                 .andExpect(status().isNoContent());
@@ -385,24 +385,24 @@ class UserControllerTest {
 
     @Test
     void deleteAccount_malformedJson_returns400InvalidRequestBody() throws Exception {
-        expectError(deleteJson("/users/me", "not json"), 400, "INVALID_REQUEST_BODY",
-                "Malformed JSON in request body", "/users/me");
+        expectError(deleteJson("/api/v1/users/me", "not json"), 400, "INVALID_REQUEST_BODY",
+                "Malformed JSON in request body", "/api/v1/users/me");
 
         verifyNoInteractions(userService);
     }
 
     @Test
     void deleteAccount_emptyBody_returns400InvalidRequestBody() throws Exception {
-        expectError(deleteJson("/users/me", ""), 400, "INVALID_REQUEST_BODY",
-                "Malformed JSON in request body", "/users/me");
+        expectError(deleteJson("/api/v1/users/me", ""), 400, "INVALID_REQUEST_BODY",
+                "Malformed JSON in request body", "/api/v1/users/me");
 
         verifyNoInteractions(userService);
     }
 
     @Test
     void deleteAccount_missingToken_returns401AccessTokenInvalid() throws Exception {
-        expectUnauthorized(mockMvc.perform(delete("/users/me")
-                .contentType(MediaType.APPLICATION_JSON).content(DELETE_ACCOUNT_JSON)), "/users/me");
+        expectUnauthorized(mockMvc.perform(delete("/api/v1/users/me")
+                .contentType(MediaType.APPLICATION_JSON).content(DELETE_ACCOUNT_JSON)), "/api/v1/users/me");
 
         verifyNoInteractions(userService);
     }

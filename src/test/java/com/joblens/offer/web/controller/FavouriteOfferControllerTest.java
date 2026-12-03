@@ -36,7 +36,7 @@ class FavouriteOfferControllerTest {
     private static final UUID SEARCH_PROCESS_ID = UUID.fromString("9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d");
     private static final UUID OFFER_ID = UUID.fromString("3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f");
     private static final String FAVOURITE_PATH =
-            "/search-processes/" + SEARCH_PROCESS_ID + "/offers/" + OFFER_ID + "/favourite";
+            "/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/offers/" + OFFER_ID + "/favourite";
 
     @Autowired
     private MockMvc mockMvc;
@@ -65,7 +65,7 @@ class FavouriteOfferControllerTest {
 
     @Test
     void add_invalidOfferPublicId_returns400InvalidRequestParameter() throws Exception {
-        String path = "/search-processes/" + SEARCH_PROCESS_ID + "/offers/not-a-uuid/favourite";
+        String path = "/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/offers/not-a-uuid/favourite";
 
         expectError(mockMvc.perform(authenticated(put(path))), 400,
                 "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", path);
@@ -112,7 +112,7 @@ class FavouriteOfferControllerTest {
 
     @Test
     void remove_invalidOfferPublicId_returns400InvalidRequestParameter() throws Exception {
-        String path = "/search-processes/" + SEARCH_PROCESS_ID + "/offers/not-a-uuid/favourite";
+        String path = "/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/offers/not-a-uuid/favourite";
 
         expectError(mockMvc.perform(authenticated(delete(path))), 400,
                 "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", path);

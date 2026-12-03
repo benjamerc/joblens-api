@@ -358,7 +358,7 @@ class OfferFlowIntegrationTest {
     }
 
     private ResultActions listOffers(String token, Process process, String query) throws Exception {
-        return mockMvc.perform(get("/search-processes/" + process.publicId() + "/offers" + query)
+        return mockMvc.perform(get("/api/v1/search-processes/" + process.publicId() + "/offers" + query)
                 .header(HttpHeaders.AUTHORIZATION, token));
     }
 
@@ -377,7 +377,7 @@ class OfferFlowIntegrationTest {
     }
 
     private String offerPath(Process process, Long offerId) {
-        return "/search-processes/" + process.publicId() + "/offers/" + offerPublicId(offerId);
+        return "/api/v1/search-processes/" + process.publicId() + "/offers/" + offerPublicId(offerId);
     }
 
     /**

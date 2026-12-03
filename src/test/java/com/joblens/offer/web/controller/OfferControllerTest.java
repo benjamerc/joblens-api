@@ -55,7 +55,7 @@ class OfferControllerTest {
     private static final UUID SEARCH_PROCESS_ID = UUID.fromString("9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d");
     private static final UUID OFFER_ID = UUID.fromString("3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f");
     private static final UUID CONFIGURATION_ID = UUID.fromString("5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a");
-    private static final String OFFERS_PATH = "/search-processes/" + SEARCH_PROCESS_ID + "/offers";
+    private static final String OFFERS_PATH = "/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/offers";
     private static final String OFFER_PATH = OFFERS_PATH + "/" + OFFER_ID;
     private static final String EVALUATIONS_PATH = OFFER_PATH + "/evaluations";
     private static final OfferSort DEFAULT_SORT = new OfferSort(OfferSort.Field.RECEIVED_AT, Sort.Direction.DESC);
@@ -302,7 +302,7 @@ class OfferControllerTest {
 
     @Test
     void list_invalidSearchProcessPublicId_returns400InvalidRequestParameter() throws Exception {
-        String path = "/search-processes/not-a-uuid/offers";
+        String path = "/api/v1/search-processes/not-a-uuid/offers";
 
         expectError(mockMvc.perform(authenticated(get(path))), 400,
                 "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", path);

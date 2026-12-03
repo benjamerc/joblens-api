@@ -28,7 +28,7 @@ public final class SearchProcessFlowRequests {
     }
 
     public static ResultActions postSearchProcess(MockMvc mockMvc, String bearer, String name) throws Exception {
-        return mockMvc.perform(post("/search-processes")
+        return mockMvc.perform(post("/api/v1/search-processes")
                 .header(HttpHeaders.AUTHORIZATION, bearer)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
@@ -38,7 +38,7 @@ public final class SearchProcessFlowRequests {
 
     public static ResultActions assignConfiguration(MockMvc mockMvc, String bearer, UUID searchProcessPublicId,
                                                     UUID configurationPublicId) throws Exception {
-        return mockMvc.perform(put("/search-processes/{publicId}/configuration/{configurationPublicId}",
+        return mockMvc.perform(put("/api/v1/search-processes/{publicId}/configuration/{configurationPublicId}",
                 searchProcessPublicId, configurationPublicId)
                 .header(HttpHeaders.AUTHORIZATION, bearer));
     }

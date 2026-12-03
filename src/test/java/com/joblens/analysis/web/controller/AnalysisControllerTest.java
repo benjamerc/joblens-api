@@ -48,7 +48,7 @@ class AnalysisControllerTest {
     private static final UUID CONFIGURATION_ID = UUID.fromString("5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f8a");
     private static final UUID CV_ID = UUID.fromString("2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c6d");
     private static final String ANALYSES_PATH =
-            "/search-processes/" + SEARCH_PROCESS_ID + "/offers/" + OFFER_ID + "/analyses";
+            "/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/offers/" + OFFER_ID + "/analyses";
     private static final AnalysisResultResponse RESULT = new AnalysisResultResponse("Encaja con lo que buscas",
             "Destaca Spring Boot", "Cinco años con Java", "No muestras Kubernetes", "Añade tus APIs REST");
 
@@ -110,7 +110,7 @@ class AnalysisControllerTest {
 
     @Test
     void list_invalidOfferPublicId_returns400InvalidRequestParameter() throws Exception {
-        String path = "/search-processes/" + SEARCH_PROCESS_ID + "/offers/not-a-uuid/analyses";
+        String path = "/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/offers/not-a-uuid/analyses";
 
         expectError(mockMvc.perform(authenticated(get(path))), 400,
                 "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", path);
@@ -169,7 +169,7 @@ class AnalysisControllerTest {
 
     @Test
     void generate_invalidSearchProcessPublicId_returns400InvalidRequestParameter() throws Exception {
-        String path = "/search-processes/not-a-uuid/offers/" + OFFER_ID + "/analyses";
+        String path = "/api/v1/search-processes/not-a-uuid/offers/" + OFFER_ID + "/analyses";
 
         expectError(mockMvc.perform(authenticated(post(path))), 400,
                 "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", path);

@@ -70,9 +70,9 @@ class AuthFlowIntegrationTest {
         // 37 chars, 73 bytes: BCrypt would reject it with a 500 if validation let it through
         String password = "é".repeat(36) + "a";
 
-        expectValidationError(postJson("/auth/register", """
+        expectValidationError(postJson("/api/v1/auth/register", """
                 {"email": "%s", "password": "%s"}
-                """.formatted(EMAIL, password)), "/auth/register")
+                """.formatted(EMAIL, password)), "/api/v1/auth/register")
                 .andExpect(jsonPath("$.details[*].field", hasItem("password")));
 
         assertThat(userRepository.count()).isZero();
@@ -144,23 +144,23 @@ class AuthFlowIntegrationTest {
     }
 
     private ResultActions register(String email) throws Exception {
-        return postJson("/auth/register", """
+        return postJson("/api/v1/auth/register", """
                 {"email": "%s", "password": "%s"}
                 """.formatted(email, PASSWORD));
     }
 
     private ResultActions login() throws Exception {
-        return postJson("/auth/login", """
+        return postJson("/api/v1/auth/login", """
                 {"email": "%s", "password": "%s"}
                 """.formatted(EMAIL, PASSWORD));
     }
 
     private ResultActions refresh(String refreshToken) throws Exception {
-        return postJson("/auth/refresh", refreshTokenBody(refreshToken));
+        return postJson("/api/v1/auth/refresh", refreshTokenBody(refreshToken));
     }
 
     private ResultActions logout(String refreshToken) throws Exception {
-        return postJson("/auth/logout", refreshTokenBody(refreshToken));
+        return postJson("/api/v1/auth/logout", refreshTokenBody(refreshToken));
     }
 
     private ResultActions postJson(String path, String body) throws Exception {

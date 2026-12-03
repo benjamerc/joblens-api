@@ -107,7 +107,7 @@ class ConfigurationFlowIntegrationTest {
 
         expectError(postConfiguration(otherToken, processPublicId, CONFIGURATION_JSON), 404,
                 "SEARCH_PROCESS_NOT_FOUND", "Search process not found",
-                "/search-processes/" + processPublicId + "/configurations");
+                "/api/v1/search-processes/" + processPublicId + "/configurations");
 
         assertThat(countConfigurations()).isZero();
     }
@@ -126,7 +126,7 @@ class ConfigurationFlowIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentConfigurationPublicId").value(second));
 
-        mockMvc.perform(get("/search-processes/{publicId}", processPublicId).header(HttpHeaders.AUTHORIZATION, token))
+        mockMvc.perform(get("/api/v1/search-processes/{publicId}", processPublicId).header(HttpHeaders.AUTHORIZATION, token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentConfigurationPublicId").value(second));
         assertThat(countConfigurations()).isEqualTo(2);
@@ -134,7 +134,7 @@ class ConfigurationFlowIntegrationTest {
 
 
     private ResultActions postConfiguration(String token, String processPublicId, String body) throws Exception {
-        return mockMvc.perform(post("/search-processes/{searchProcessPublicId}/configurations", processPublicId)
+        return mockMvc.perform(post("/api/v1/search-processes/{searchProcessPublicId}/configurations", processPublicId)
                 .header(HttpHeaders.AUTHORIZATION, token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body));

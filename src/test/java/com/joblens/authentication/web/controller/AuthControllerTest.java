@@ -66,7 +66,7 @@ class AuthControllerTest {
 
     @Test
     void register_validRequest_returns201WithEmptyBody() throws Exception {
-        postJson("/auth/register", CREDENTIALS_JSON)
+        postJson("/api/v1/auth/register", CREDENTIALS_JSON)
                 .andExpect(status().isCreated())
                 .andExpect(content().string(""));
 
@@ -77,15 +77,15 @@ class AuthControllerTest {
     void register_existingEmail_returns409EmailAlreadyExists() throws Exception {
         doThrow(new EmailAlreadyExistsException()).when(authService).register(EMAIL, PASSWORD);
 
-        expectError(postJson("/auth/register", CREDENTIALS_JSON), 409, "EMAIL_ALREADY_EXISTS",
-                "This email is already registered", "/auth/register");
+        expectError(postJson("/api/v1/auth/register", CREDENTIALS_JSON), 409, "EMAIL_ALREADY_EXISTS",
+                "This email is already registered", "/api/v1/auth/register");
     }
 
     @Test
     void register_invalidEmail_returns400WithEmailFieldError() throws Exception {
-        expectValidationError(postJson("/auth/register", """
+        expectValidationError(postJson("/api/v1/auth/register", """
                 {"email": "not-an-email", "password": "secret-password"}
-                """), "/auth/register")
+                """), "/api/v1/auth/register")
                 .andExpect(jsonPath("$.details[*].field", hasItem("email")));
 
         verifyNoInteractions(authService);
@@ -93,9 +93,9 @@ class AuthControllerTest {
 
     @Test
     void register_passwordShorterThan8_returns400WithPasswordFieldError() throws Exception {
-        expectValidationError(postJson("/auth/register", """
+        expectValidationError(postJson("/api/v1/auth/register", """
                 {"email": "user@example.com", "password": "1234567"}
-                """), "/auth/register")
+                """), "/api/v1/auth/register")
                 .andExpect(jsonPath("$.details[*].field", hasItem("password")));
 
         verifyNoInteractions(authService);
@@ -103,9 +103,9 @@ class AuthControllerTest {
 
     @Test
     void register_passwordShorterThan8_returns400WithAtLeastMessage() throws Exception {
-        expectValidationError(postJson("/auth/register", """
+        expectValidationError(postJson("/api/v1/auth/register", """
                 {"email": "user@example.com", "password": "1234567"}
-                """), "/auth/register")
+                """), "/api/v1/auth/register")
                 .andExpect(jsonPath("$.details[*].field", hasItem("password")))
                 .andExpect(jsonPath("$.details[*].message", hasItem("size must be at least 8")));
 
@@ -114,9 +114,9 @@ class AuthControllerTest {
 
     @Test
     void register_passwordLongerThan72_returns400WithPasswordFieldError() throws Exception {
-        expectValidationError(postJson("/auth/register", """
+        expectValidationError(postJson("/api/v1/auth/register", """
                 {"email": "user@example.com", "password": "%s"}
-                """.formatted("a".repeat(73))), "/auth/register")
+                """.formatted("a".repeat(73))), "/api/v1/auth/register")
                 .andExpect(jsonPath("$.details[*].field", hasItem("password")));
 
         verifyNoInteractions(authService);
@@ -127,7 +127,7 @@ class AuthControllerTest {
     void register_passwordAtLengthBoundary_returns201(int length) throws Exception {
         String password = "a".repeat(length);
 
-        postJson("/auth/register", """
+        postJson("/api/v1/auth/register", """
                 {"email": "user@example.com", "password": "%s"}
                 """.formatted(password))
                 .andExpect(status().isCreated());
@@ -137,9 +137,9 @@ class AuthControllerTest {
 
     @Test
     void register_passwordOver72BytesWithMultibyteChars_returns400WithPasswordFieldError() throws Exception {
-        expectValidationError(postJson("/auth/register", """
+        expectValidationError(postJson("/api/v1/auth/register", """
                 {"email": "user@example.com", "password": "%s"}
-                """.formatted(PASSWORD_OF_73_BYTES)), "/auth/register")
+                """.formatted(PASSWORD_OF_73_BYTES)), "/api/v1/auth/register")
                 .andExpect(jsonPath("$.details[*].field", hasItem("password")));
 
         verifyNoInteractions(authService);
@@ -147,7 +147,7 @@ class AuthControllerTest {
 
     @Test
     void register_passwordOf72BytesWithMultibyteChars_returns201() throws Exception {
-        postJson("/auth/register", """
+        postJson("/api/v1/auth/register", """
                 {"email": "user@example.com", "password": "%s"}
                 """.formatted(PASSWORD_OF_72_BYTES))
                 .andExpect(status().isCreated());
@@ -157,9 +157,9 @@ class AuthControllerTest {
 
     @Test
     void register_blankFields_returns400WithBothFieldErrors() throws Exception {
-        expectValidationError(postJson("/auth/register", """
+        expectValidationError(postJson("/api/v1/auth/register", """
                 {"email": "", "password": ""}
-                """), "/auth/register")
+                """), "/api/v1/auth/register")
                 .andExpect(jsonPath("$.details[*].field", hasItems("email", "password")));
 
         verifyNoInteractions(authService);
@@ -167,14 +167,14 @@ class AuthControllerTest {
 
     @Test
     void register_missingFields_returns400WithBothFieldErrors() throws Exception {
-        expectValidationError(postJson("/auth/register", "{}"), "/auth/register")
+        expectValidationError(postJson("/api/v1/auth/register", "{}"), "/api/v1/auth/register")
                 .andExpect(jsonPath("$.details[*].field", hasItems("email", "password")));
     }
 
     @Test
     void register_malformedJson_returns400InvalidRequestBody() throws Exception {
-        expectError(postJson("/auth/register", "{\"email\": "), 400, "INVALID_REQUEST_BODY",
-                "Malformed JSON in request body", "/auth/register")
+        expectError(postJson("/api/v1/auth/register", "{\"email\": "), 400, "INVALID_REQUEST_BODY",
+                "Malformed JSON in request body", "/api/v1/auth/register")
                 .andExpect(jsonPath("$.details").doesNotExist());
 
         verifyNoInteractions(authService);
@@ -182,8 +182,8 @@ class AuthControllerTest {
 
     @Test
     void register_emptyBody_returns400InvalidRequestBody() throws Exception {
-        expectError(postJson("/auth/register", ""), 400, "INVALID_REQUEST_BODY",
-                "Malformed JSON in request body", "/auth/register");
+        expectError(postJson("/api/v1/auth/register", ""), 400, "INVALID_REQUEST_BODY",
+                "Malformed JSON in request body", "/api/v1/auth/register");
     }
 
     // login
@@ -192,7 +192,7 @@ class AuthControllerTest {
     void login_validCredentials_returns200WithTokens() throws Exception {
         when(authService.login(EMAIL, PASSWORD)).thenReturn(TOKENS);
 
-        postJson("/auth/login", CREDENTIALS_JSON)
+        postJson("/api/v1/auth/login", CREDENTIALS_JSON)
                 .andExpect(status().isOk())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.accessToken").value("access-token"))
@@ -204,15 +204,15 @@ class AuthControllerTest {
     void login_invalidCredentials_returns401InvalidCredentials() throws Exception {
         when(authService.login(EMAIL, PASSWORD)).thenThrow(new InvalidCredentialsException());
 
-        expectError(postJson("/auth/login", CREDENTIALS_JSON), 401, "INVALID_CREDENTIALS",
-                "Invalid email or password", "/auth/login");
+        expectError(postJson("/api/v1/auth/login", CREDENTIALS_JSON), 401, "INVALID_CREDENTIALS",
+                "Invalid email or password", "/api/v1/auth/login");
     }
 
     @Test
     void login_invalidEmail_returns400WithEmailFieldError() throws Exception {
-        expectValidationError(postJson("/auth/login", """
+        expectValidationError(postJson("/api/v1/auth/login", """
                 {"email": "not-an-email", "password": "secret-password"}
-                """), "/auth/login")
+                """), "/api/v1/auth/login")
                 .andExpect(jsonPath("$.details[*].field", hasItem("email")));
 
         verifyNoInteractions(authService);
@@ -222,7 +222,7 @@ class AuthControllerTest {
     void login_shortPassword_doesNotApplyMinSizeConstraint() throws Exception {
         when(authService.login(EMAIL, "short")).thenThrow(new InvalidCredentialsException());
 
-        postJson("/auth/login", """
+        postJson("/api/v1/auth/login", """
                 {"email": "user@example.com", "password": "short"}
                 """)
                 .andExpect(status().isUnauthorized());
@@ -230,9 +230,9 @@ class AuthControllerTest {
 
     @Test
     void login_passwordLongerThan72_returns400WithPasswordFieldError() throws Exception {
-        expectValidationError(postJson("/auth/login", """
+        expectValidationError(postJson("/api/v1/auth/login", """
                 {"email": "user@example.com", "password": "%s"}
-                """.formatted("a".repeat(73))), "/auth/login")
+                """.formatted("a".repeat(73))), "/api/v1/auth/login")
                 .andExpect(jsonPath("$.details[*].field", hasItem("password")));
 
         verifyNoInteractions(authService);
@@ -243,7 +243,7 @@ class AuthControllerTest {
         String password = "a".repeat(72);
         when(authService.login(EMAIL, password)).thenReturn(TOKENS);
 
-        postJson("/auth/login", """
+        postJson("/api/v1/auth/login", """
                 {"email": "user@example.com", "password": "%s"}
                 """.formatted(password))
                 .andExpect(status().isOk());
@@ -251,9 +251,9 @@ class AuthControllerTest {
 
     @Test
     void login_passwordOver72BytesWithMultibyteChars_returns400WithPasswordFieldError() throws Exception {
-        expectValidationError(postJson("/auth/login", """
+        expectValidationError(postJson("/api/v1/auth/login", """
                 {"email": "user@example.com", "password": "%s"}
-                """.formatted(PASSWORD_OF_73_BYTES)), "/auth/login")
+                """.formatted(PASSWORD_OF_73_BYTES)), "/api/v1/auth/login")
                 .andExpect(jsonPath("$.details[*].field", hasItem("password")));
 
         verifyNoInteractions(authService);
@@ -263,7 +263,7 @@ class AuthControllerTest {
     void login_passwordOf72BytesWithMultibyteChars_reachesService() throws Exception {
         when(authService.login(EMAIL, PASSWORD_OF_72_BYTES)).thenReturn(TOKENS);
 
-        postJson("/auth/login", """
+        postJson("/api/v1/auth/login", """
                 {"email": "user@example.com", "password": "%s"}
                 """.formatted(PASSWORD_OF_72_BYTES))
                 .andExpect(status().isOk());
@@ -271,9 +271,9 @@ class AuthControllerTest {
 
     @Test
     void login_blankFields_returns400WithBothFieldErrors() throws Exception {
-        expectValidationError(postJson("/auth/login", """
+        expectValidationError(postJson("/api/v1/auth/login", """
                 {"email": " ", "password": " "}
-                """), "/auth/login")
+                """), "/api/v1/auth/login")
                 .andExpect(jsonPath("$.details[*].field", hasItems("email", "password")));
 
         verifyNoInteractions(authService);
@@ -281,8 +281,8 @@ class AuthControllerTest {
 
     @Test
     void login_malformedJson_returns400InvalidRequestBody() throws Exception {
-        expectError(postJson("/auth/login", "not json"), 400, "INVALID_REQUEST_BODY",
-                "Malformed JSON in request body", "/auth/login");
+        expectError(postJson("/api/v1/auth/login", "not json"), 400, "INVALID_REQUEST_BODY",
+                "Malformed JSON in request body", "/api/v1/auth/login");
     }
 
     // refresh
@@ -291,7 +291,7 @@ class AuthControllerTest {
     void refresh_validToken_returns200WithRotatedTokens() throws Exception {
         when(authService.refresh("old-refresh")).thenReturn(TOKENS);
 
-        postJson("/auth/refresh", REFRESH_JSON)
+        postJson("/api/v1/auth/refresh", REFRESH_JSON)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").value("access-token"))
                 .andExpect(jsonPath("$.refreshToken").value("new-refresh"))
@@ -303,8 +303,8 @@ class AuthControllerTest {
     void refresh_rejectedToken_returns401RefreshTokenInvalid(RuntimeException exception) throws Exception {
         when(authService.refresh("old-refresh")).thenThrow(exception);
 
-        expectError(postJson("/auth/refresh", REFRESH_JSON), 401, "REFRESH_TOKEN_INVALID",
-                "The refresh token is invalid", "/auth/refresh");
+        expectError(postJson("/api/v1/auth/refresh", REFRESH_JSON), 401, "REFRESH_TOKEN_INVALID",
+                "The refresh token is invalid", "/api/v1/auth/refresh");
     }
 
     private static Stream<RuntimeException> rejectedRefreshTokenErrors() {
@@ -314,9 +314,9 @@ class AuthControllerTest {
 
     @Test
     void refresh_blankToken_returns400WithRefreshTokenFieldError() throws Exception {
-        expectValidationError(postJson("/auth/refresh", """
+        expectValidationError(postJson("/api/v1/auth/refresh", """
                 {"refreshToken": ""}
-                """), "/auth/refresh")
+                """), "/api/v1/auth/refresh")
                 .andExpect(jsonPath("$.details[*].field", hasItem("refreshToken")));
 
         verifyNoInteractions(authService);
@@ -324,15 +324,15 @@ class AuthControllerTest {
 
     @Test
     void refresh_malformedJson_returns400InvalidRequestBody() throws Exception {
-        expectError(postJson("/auth/refresh", "{"), 400, "INVALID_REQUEST_BODY",
-                "Malformed JSON in request body", "/auth/refresh");
+        expectError(postJson("/api/v1/auth/refresh", "{"), 400, "INVALID_REQUEST_BODY",
+                "Malformed JSON in request body", "/api/v1/auth/refresh");
     }
 
     // logout
 
     @Test
     void logout_validToken_returns204AndRevokesToken() throws Exception {
-        postJson("/auth/logout", REFRESH_JSON)
+        postJson("/api/v1/auth/logout", REFRESH_JSON)
                 .andExpect(status().isNoContent())
                 .andExpect(content().string(""));
 
@@ -341,7 +341,7 @@ class AuthControllerTest {
 
     @Test
     void logout_missingToken_returns400WithRefreshTokenFieldError() throws Exception {
-        expectValidationError(postJson("/auth/logout", "{}"), "/auth/logout")
+        expectValidationError(postJson("/api/v1/auth/logout", "{}"), "/api/v1/auth/logout")
                 .andExpect(jsonPath("$.details[*].field", hasItem("refreshToken")));
 
         verifyNoInteractions(authService);
@@ -349,8 +349,8 @@ class AuthControllerTest {
 
     @Test
     void logout_malformedJson_returns400InvalidRequestBody() throws Exception {
-        expectError(postJson("/auth/logout", "[}"), 400, "INVALID_REQUEST_BODY",
-                "Malformed JSON in request body", "/auth/logout");
+        expectError(postJson("/api/v1/auth/logout", "[}"), 400, "INVALID_REQUEST_BODY",
+                "Malformed JSON in request body", "/api/v1/auth/logout");
     }
 
     private ResultActions postJson(String path, String body) throws Exception {

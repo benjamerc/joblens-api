@@ -49,23 +49,23 @@ class GlobalExceptionHandlerTest {
     @ParameterizedTest
     @EnumSource(ErrorCode.class)
     void handleApplication_anyErrorCode_returnsItsStatusAndDefaultMessage(ErrorCode code) throws Exception {
-        expectError(mockMvc.perform(get("/auth/test/throw/application/" + code.name())),
+        expectError(mockMvc.perform(get("/api/v1/auth/test/throw/application/" + code.name())),
                 code.getStatus().value(), code);
     }
 
     @Test
     void handleAuthentication_authenticationException_returns401AccessTokenInvalid() throws Exception {
-        expectError(mockMvc.perform(get("/auth/test/throw/authentication")), 401, ErrorCode.ACCESS_TOKEN_INVALID);
+        expectError(mockMvc.perform(get("/api/v1/auth/test/throw/authentication")), 401, ErrorCode.ACCESS_TOKEN_INVALID);
     }
 
     @Test
     void handleAccessDenied_accessDeniedException_returns403AccessDenied() throws Exception {
-        expectError(mockMvc.perform(get("/auth/test/throw/access-denied")), 403, ErrorCode.ACCESS_DENIED);
+        expectError(mockMvc.perform(get("/api/v1/auth/test/throw/access-denied")), 403, ErrorCode.ACCESS_DENIED);
     }
 
     @Test
     void handleValidation_invalidBody_returns400WithFieldErrors() throws Exception {
-        expectError(mockMvc.perform(post("/auth/test/validate")
+        expectError(mockMvc.perform(post("/api/v1/auth/test/validate")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": \"\", \"amount\": -1}")),
                 400, ErrorCode.VALIDATION_ERROR)
@@ -77,7 +77,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void handleUnreadable_malformedJson_returns400InvalidRequestBodyWithoutDetails() throws Exception {
-        expectError(mockMvc.perform(post("/auth/test/validate")
+        expectError(mockMvc.perform(post("/api/v1/auth/test/validate")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": ")),
                 400, ErrorCode.INVALID_REQUEST_BODY)
@@ -86,23 +86,23 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void handleMissingParam_missingRequiredParam_returns400MissingRequestParameter() throws Exception {
-        expectError(mockMvc.perform(get("/auth/test/param")), 400, ErrorCode.MISSING_REQUEST_PARAMETER);
+        expectError(mockMvc.perform(get("/api/v1/auth/test/param")), 400, ErrorCode.MISSING_REQUEST_PARAMETER);
     }
 
     @Test
     void handleTypeMismatch_nonNumericParam_returns400InvalidRequestParameter() throws Exception {
-        expectError(mockMvc.perform(get("/auth/test/param").param("page", "abc")), 400,
+        expectError(mockMvc.perform(get("/api/v1/auth/test/param").param("page", "abc")), 400,
                 ErrorCode.INVALID_REQUEST_PARAMETER);
     }
 
     @Test
     void handleUnexpected_unexpectedException_returns500InternalErrorWithoutLeakingMessage() throws Exception {
-        expectError(mockMvc.perform(get("/auth/test/throw/unexpected")), 500, ErrorCode.INTERNAL_ERROR);
+        expectError(mockMvc.perform(get("/api/v1/auth/test/throw/unexpected")), 500, ErrorCode.INTERNAL_ERROR);
     }
 
     @Test
     void handleUnexpected_frameworkErrorResponse_keepsFrameworkStatus() throws Exception {
-        mockMvc.perform(post("/auth/test/param"))
+        mockMvc.perform(post("/api/v1/auth/test/param"))
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(header().string(HttpHeaders.ALLOW, "GET"));
     }

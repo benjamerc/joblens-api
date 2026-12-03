@@ -47,7 +47,7 @@ class ConfigurationControllerTest {
 
     private static final UUID SEARCH_PROCESS_ID = UUID.fromString("9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d");
     private static final UUID CONFIGURATION_ID = UUID.fromString("7e6d5c4b-3a2f-4e1d-9c8b-7a6f5e4d3c2b");
-    private static final String CONFIGURATIONS_PATH = "/search-processes/" + SEARCH_PROCESS_ID + "/configurations";
+    private static final String CONFIGURATIONS_PATH = "/api/v1/search-processes/" + SEARCH_PROCESS_ID + "/configurations";
     private static final String CONFIGURATION_PATH = CONFIGURATIONS_PATH + "/" + CONFIGURATION_ID;
     private static final String NAME = "Java Madrid";
     private static final String DESCRIPTION = "Senior backend roles";
@@ -274,7 +274,7 @@ class ConfigurationControllerTest {
 
     @Test
     void create_invalidSearchProcessPublicId_returns400InvalidRequestParameter() throws Exception {
-        String path = "/search-processes/not-a-uuid/configurations";
+        String path = "/api/v1/search-processes/not-a-uuid/configurations";
 
         expectError(mockMvc.perform(authenticated(post(path))
                         .contentType(MediaType.APPLICATION_JSON).content(CREATE_JSON)), 400,
@@ -337,7 +337,7 @@ class ConfigurationControllerTest {
 
     @Test
     void list_invalidSearchProcessPublicId_returns400InvalidRequestParameter() throws Exception {
-        String path = "/search-processes/not-a-uuid/configurations";
+        String path = "/api/v1/search-processes/not-a-uuid/configurations";
 
         expectError(mockMvc.perform(authenticated(get(path))), 400,
                 "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", path);
@@ -374,7 +374,7 @@ class ConfigurationControllerTest {
 
     @Test
     void get_invalidSearchProcessPublicId_returns400InvalidRequestParameter() throws Exception {
-        String path = "/search-processes/not-a-uuid/configurations/" + CONFIGURATION_ID;
+        String path = "/api/v1/search-processes/not-a-uuid/configurations/" + CONFIGURATION_ID;
 
         expectError(mockMvc.perform(authenticated(get(path))), 400,
                 "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", path);
