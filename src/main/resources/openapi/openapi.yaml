@@ -1,0 +1,2493 @@
+openapi: 3.0.3
+info:
+  title: JobLens API
+  version: 0.0.1-SNAPSHOT
+  description: |-
+    JobLens is a REST backend for job searching. A user creates search processes, each with a search configuration, and JobLens collects job offers from Get on Board and scores them against that configuration. On request, it also generates an AI analysis of an offer, based on the process's active configuration and CV.
+    Limits stated in characters (not those stated in bytes) count UTF-16 code units, so a character outside the Basic Multilingual Plane, for example an emoji, counts as 2; the JSON Schema `maxLength` and `minLength` keywords in this document follow that rule of the API.
+    A resource that belongs to another user returns the same not-found error as a resource that does not exist.
+
+    Length limits of request fields count leading and trailing whitespace; the server strips leading and trailing whitespace before storing the value.
+
+    Timestamps are ISO-8601 strings in UTC, for example `2026-12-03T14:05:09.123456Z`. The fraction of seconds can be absent.
+
+    How limits are counted:
+
+    - **Per-user counts (CVs, search processes):** the server counts what the user has stored. Deleting a search process frees a place.
+    - **Rolling 24 hours:** the window slides with time. Each counted request stops counting exactly 24 hours after it was counted. A new request is allowed while the user has fewer counted requests than the limit in the last 24 hours. Nothing resets at a fixed time of day.
+    - **Memory only:** the three 24-hour counters exist only in the memory of the running server. A server restart clears them, and each server instance keeps its own counters.
+    - **Manual evaluations and analyses:** a request counts only after it passes every other check of the endpoint, just before the AI call. It counts even if the AI call then fails. A request rejected for being over the limit does not count.
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local
+tags:
+  - name: Authentication
+    description: >-
+      A session starts with a login and is carried by a refresh token. Each refresh replaces that token with a new
+      one, and the session continues. A session ends with a logout, or when its refresh token expires. A user can
+      have several sessions at once, one per login.
+  - name: Users
+    description: A user sees and changes only their own data.
+  - name: CVs
+    description: >-
+      A CV belongs to one user. Any number of that user's search processes can use it. No endpoint deletes a single
+      CV: CVs are deleted only with the account.
+  - name: Search processes
+    description: |-
+      Lifecycle:
+
+      | From | To | Trigger |
+      |---|---|---|
+      | Does not exist | `ACTIVE` | `POST /search-processes` |
+      | `ACTIVE` | `PAUSED` | `POST /search-processes/{publicId}/pause` |
+      | `PAUSED` | `ACTIVE` | `POST /search-processes/{publicId}/resume` |
+      | `ACTIVE` or `PAUSED` | Deleted | `DELETE /search-processes/{publicId}` |
+
+      Every transition above is allowed.
+
+      **Ingestion** collects offers from Get on Board for one search process and scores them with AI. It runs in the background, so no client request waits for it, and it never returns an error to a client.
+
+      - **Immediate run:** starts when a search process gets its first current configuration, after the request that sets it completes. It is counted against a per-user limit (Immediate ingestions per user: 5 per rolling 24 hours). Setting a different configuration later does not start one. A run counts only when it is about to fetch offers. It counts even if fetching or scoring then fails. Over the limit, the run is skipped. The periodic ingestion still processes the search process.
+      - **Periodic run:** processes every `ACTIVE` search process, one after another. The first cycle starts 1 minute after the server starts. Each next cycle starts 6 hours after the previous one ends.
+
+      These schedules describe the default configuration, where ingestion is enabled.
+
+      A run does nothing for a `PAUSED` process, or when the process has no current configuration or already has a run in progress. Otherwise, it:
+
+      1. Searches Get on Board with the configuration's `jobPosition`. The search also uses the country in `location`, when JobLens recognizes one, and whether `workMode` is `REMOTE`.
+      2. Drops offers whose work mode differs from the configuration's `workMode`, when it is set. Offers with work mode `UNKNOWN` are dropped too.
+      3. Skips offers without a publication date and offers that the process has already evaluated with any configuration. So setting a new configuration does not score existing offers again: use the manual evaluation.
+      4. Scores the other offers with the current configuration, up to the per-run limit (Offers sent to the AI per ingestion run: 20 per search process). It waits 15 seconds between offers.
+
+      If normalizing or scoring an offer fails, that offer is left out of the process, and a later run tries it again.
+  - name: Configurations
+    description: >-
+      A configuration belongs to one search process. No endpoint changes or deletes it. Earlier configurations stay
+      as history. A search process has at most one current configuration and at most one CV. Once set, neither can
+      be removed, only replaced.
+  - name: Offers
+    description: |-
+      Offers are shared by all users: the same offer has the same `publicId` in every search process. A search process sees an offer only after it has evaluated it. Only an evaluated offer can be a favourite or be analyzed.
+
+      An offer in a search process has two independent flags:
+
+      - **Read state** (`unread` in the offer listing): it belongs to the current evaluation, which is the newest one. A new evaluation starts unread.
+      - **Favourite** (`favourite`): it belongs to the offer in that process.
+
+      **Offer cleanup:** every day at 04:00 (server time), the server deletes stale offers. This schedule describes the default configuration, where the cleanup is enabled. An offer is stale when JobLens stored it longer ago than the retention period (Offer retention: 365 days) and no search process evaluated it during that period. The publication date plays no part. Deleting an offer also deletes its evaluations, favourites and analyses in every search process.
+
+      **AI integration:** JobLens uses AI through Groq, an external LLM (large language model) provider. Only the server calls Groq; clients never do.
+
+      | Feature | When it runs | Data sent to Groq |
+      |---|---|---|
+      | Offer normalization | During ingestion, once for each new offer, before JobLens stores it | Offer data from Get on Board only: title, work mode, technologies, description, seniority, countries and regions. No user data. The answer fills in the offer's `experience` and `location`. |
+      | Offer scoring | During ingestion, and on manual evaluation | The offer's title, technologies, experience, location, work mode and description. The configuration's `jobPosition`, `description`, `technologies`, `excludedKeywords`, `experience`, `location` and `workMode`. |
+
+      What leaves JobLens:
+
+      - **Offer text:** offer descriptions are sent for all three features.
+      - **Not sent:** the user's email and password, and the names of search processes, configurations and CVs.
+      - **Truncation:** long texts are cut before they are sent (Offer description sent to the AI: first 6000 characters).
+
+      What the client observes:
+
+      - **Language:** the AI is instructed to write justifications and analyses in Spanish. The server does not enforce the language.
+      - **Synchronous calls:** manual evaluation and analysis answer only after the AI call ends.
+      - **Timeouts:** each call to Groq has a 30-second connection timeout and a 30-second read timeout.
+      - **Retries:** when Groq answers that it is rate-limited (HTTP 429), the server tries again, up to 3 attempts in total. It waits for the time that Groq gives. When Groq gives no time, it waits 2 seconds before the second attempt and 4 seconds before the third. If Groq asks for a wait longer than 30 seconds, the server stops and the call fails. Other Groq errors are not retried.
+      - **Failures:** the call fails if Groq times out, returns an error, or returns an answer that the server cannot use: an incomplete answer, invalid JSON, a missing or blank field, a score outside its range, or a justification that is too long.
+      - **No caching:** every manual evaluation and analysis makes a new AI call.
+  - name: Analyses
+    description: |-
+      Data sent to Groq for an analysis:
+
+      | Feature | When it runs | Data sent to Groq |
+      |---|---|---|
+      | Offer analysis | On `POST /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/analyses` | The same offer data as Offer scoring (see the Offers tag), plus the company name. The same configuration fields as Offer scoring. **The text extracted from the search process's CV.** |
+
+      - **CV text:** the text extracted from the CV is sent to Groq only for analyses. The PDF file itself is never sent.
+      - **Truncation:** CV text sent to the AI: first 8000 characters.
+
+      An analysis: at most one per search process, offer, configuration and CV. Earlier analyses stay as history.
+security:
+  - bearerAuth: []
+paths:
+  /auth/register:
+    post:
+      tags:
+        - Authentication
+      operationId: register
+      summary: Register
+      description: |-
+        Creates a user account with an email and a password.
+
+        The server stores `email` in lowercase, so `John.Doe@example.com` and `john.doe@example.com` are the same account: registering the second one returns `EMAIL_ALREADY_EXISTS`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: No response body.
+        '400':
+          description: |-
+            - `VALIDATION_ERROR`: `email` or `password` breaks a validation rule of the request body schema.
+            - `INVALID_REQUEST_BODY`: The body is missing, is not valid JSON, or a value has the wrong JSON type or is not a valid enum value.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                VALIDATION_ERROR:
+                  $ref: '#/components/examples/VALIDATION_ERROR_EMAIL'
+                INVALID_REQUEST_BODY:
+                  $ref: '#/components/examples/INVALID_REQUEST_BODY'
+        '409':
+          description: '`EMAIL_ALREADY_EXISTS`: An account with this email already exists.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                EMAIL_ALREADY_EXISTS:
+                  $ref: '#/components/examples/EMAIL_ALREADY_EXISTS'
+        '415':
+          $ref: '#/components/responses/UNSUPPORTED_MEDIA_TYPE'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+  /auth/login:
+    post:
+      tags:
+        - Authentication
+      operationId: logIn
+      summary: Log in
+      description: |-
+        Authenticates a user by email and password and returns a new access token and a new refresh token.
+
+        - The email match is case-insensitive: `John.Doe@example.com` logs in the account registered as `john.doe@example.com`.
+        - A successful login does not revoke the user's earlier refresh tokens: it starts a new session.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Returns an `AuthResponse`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: |-
+            - `VALIDATION_ERROR`: `email` or `password` breaks a validation rule of the request body schema.
+            - `INVALID_REQUEST_BODY`: The body is missing, is not valid JSON, or a value has the wrong JSON type or is not a valid enum value.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                VALIDATION_ERROR:
+                  $ref: '#/components/examples/VALIDATION_ERROR_EMAIL'
+                INVALID_REQUEST_BODY:
+                  $ref: '#/components/examples/INVALID_REQUEST_BODY'
+        '401':
+          description: '`INVALID_CREDENTIALS`: No account has this email, or the password is wrong. Both cases return the same response.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                INVALID_CREDENTIALS:
+                  $ref: '#/components/examples/INVALID_CREDENTIALS'
+        '415':
+          $ref: '#/components/responses/UNSUPPORTED_MEDIA_TYPE'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+  /auth/refresh:
+    post:
+      tags:
+        - Authentication
+      operationId: refreshTokens
+      summary: Refresh tokens
+      description: |-
+        Exchanges a refresh token for a new access token and a new refresh token.
+
+        Refresh uses rotation: each call revokes the refresh token it receives and returns a new access token and a new refresh token.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+      responses:
+        '200':
+          description: Returns an `AuthResponse`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+              example:
+                accessToken: eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJqb2JsZW5zIiwic3ViIjoiOGIxZjNjMmUtNWQ0YS00ZTdiLTljNmYtMmExZDBlOWI3YzM0IiwiaWF0IjoxNzk2MzA3MDAwLCJleHAiOjE3OTYzMDc5MDB9.6tPi20BYwEpp_tXtETWlzQ90S1NYnSZbz2YXfUTHUZQ
+                refreshToken: hv5uld-dljPKD5CvFwFPoV8F-H1TzTjmw3syLkbvMOk
+                expiresInSeconds: 900
+        '400':
+          description: |-
+            - `VALIDATION_ERROR`: `refreshToken` is missing or blank.
+            - `INVALID_REQUEST_BODY`: The body is missing, is not valid JSON, or a value has the wrong JSON type or is not a valid enum value.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                VALIDATION_ERROR:
+                  $ref: '#/components/examples/VALIDATION_ERROR_REFRESH_TOKEN'
+                INVALID_REQUEST_BODY:
+                  $ref: '#/components/examples/INVALID_REQUEST_BODY'
+        '401':
+          description: >-
+            `REFRESH_TOKEN_INVALID`: The refresh token was never issued, has expired or was already revoked.
+            A revoked refresh token is never accepted again. If a client sends one, the server treats it as reuse and
+            revokes every refresh token of that user, so all of the user's sessions must log in again. This also
+            applies to a refresh token revoked by logout.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                REFRESH_TOKEN_INVALID:
+                  $ref: '#/components/examples/REFRESH_TOKEN_INVALID'
+        '415':
+          $ref: '#/components/responses/UNSUPPORTED_MEDIA_TYPE'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+  /auth/logout:
+    post:
+      tags:
+        - Authentication
+      operationId: logOut
+      summary: Log out
+      description: |-
+        Revokes a refresh token, which ends its session. The access token stays valid until it expires.
+
+        The request succeeds even when the refresh token was never issued, has expired or was already revoked. Unlike in Refresh tokens, an already revoked token does not revoke the user's other refresh tokens.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshTokenRequest'
+            example:
+              refreshToken: hv5uld-dljPKD5CvFwFPoV8F-H1TzTjmw3syLkbvMOk
+      responses:
+        '204':
+          description: No response body.
+        '400':
+          description: |-
+            - `VALIDATION_ERROR`: `refreshToken` is missing or blank.
+            - `INVALID_REQUEST_BODY`: The body is missing, is not valid JSON, or a value has the wrong JSON type or is not a valid enum value.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                VALIDATION_ERROR:
+                  $ref: '#/components/examples/VALIDATION_ERROR_REFRESH_TOKEN'
+                INVALID_REQUEST_BODY:
+                  $ref: '#/components/examples/INVALID_REQUEST_BODY'
+        '415':
+          $ref: '#/components/responses/UNSUPPORTED_MEDIA_TYPE'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+  /users/me:
+    get:
+      tags:
+        - Users
+      operationId: getAccount
+      summary: Get the account
+      description: Returns the account of the authenticated user.
+      responses:
+        '200':
+          description: Returns a `UserResponse`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          $ref: '#/components/responses/USER_NOT_FOUND'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+    delete:
+      tags:
+        - Users
+      operationId: deleteAccount
+      summary: Delete the account
+      description: |-
+        Deletes the account of the authenticated user and all its data, after checking its password.
+
+        Deleting the account deletes its sessions, all its search processes with their contents, and all its CVs with their files. After it, every access token of the user is rejected.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteAccountRequest'
+      responses:
+        '204':
+          description: No response body.
+        '400':
+          description: |-
+            - `VALIDATION_ERROR`: `password` breaks a validation rule of the request body schema.
+            - `INVALID_CURRENT_PASSWORD`: `password` is not the password of the account. Nothing is deleted.
+            - `INVALID_REQUEST_BODY`: The body is missing, is not valid JSON, or a value has the wrong JSON type or is not a valid enum value.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                VALIDATION_ERROR:
+                  $ref: '#/components/examples/VALIDATION_ERROR_PASSWORD'
+                INVALID_CURRENT_PASSWORD:
+                  $ref: '#/components/examples/INVALID_CURRENT_PASSWORD'
+                INVALID_REQUEST_BODY:
+                  $ref: '#/components/examples/INVALID_REQUEST_BODY'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          $ref: '#/components/responses/USER_NOT_FOUND'
+        '415':
+          $ref: '#/components/responses/UNSUPPORTED_MEDIA_TYPE'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+  /users/me/password:
+    put:
+      tags:
+        - Users
+      operationId: changePassword
+      summary: Change the password
+      description: |-
+        Replaces the password of the authenticated user, after checking the current one.
+
+        - A successful change revokes every refresh token of the user, so all sessions end, including the one that made the request.
+        - Access tokens issued before the change stay valid until they expire.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '204':
+          description: No response body.
+        '400':
+          description: |-
+            - `VALIDATION_ERROR`: `currentPassword` or `newPassword` breaks a validation rule of the request body schema.
+            - `INVALID_CURRENT_PASSWORD`: `currentPassword` is not the password of the account.
+            - `NEW_PASSWORD_SAME_AS_CURRENT`: `currentPassword` is correct and `newPassword` is exactly the same string.
+            - `INVALID_REQUEST_BODY`: The body is missing, is not valid JSON, or a value has the wrong JSON type or is not a valid enum value.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                VALIDATION_ERROR:
+                  $ref: '#/components/examples/VALIDATION_ERROR_NEW_PASSWORD'
+                INVALID_CURRENT_PASSWORD:
+                  $ref: '#/components/examples/INVALID_CURRENT_PASSWORD'
+                NEW_PASSWORD_SAME_AS_CURRENT:
+                  $ref: '#/components/examples/NEW_PASSWORD_SAME_AS_CURRENT'
+                INVALID_REQUEST_BODY:
+                  $ref: '#/components/examples/INVALID_REQUEST_BODY'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          $ref: '#/components/responses/USER_NOT_FOUND'
+        '415':
+          $ref: '#/components/responses/UNSUPPORTED_MEDIA_TYPE'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+  /cvs:
+    post:
+      tags:
+        - CVs
+      operationId: uploadCv
+      summary: Upload a CV
+      description: |-
+        Stores a PDF file as a new CV of the authenticated user.
+
+        Limits:
+
+        - CV file size: 3 MB.
+        - Upload request size: 4 MB.
+        - CV file name length: 255 characters.
+        - CV pages: 10.
+        - Text extracted from a CV: 20000 characters.
+        - CVs per user: 10.
+
+        Notes:
+
+        - The server checks the file content. It does not check the content type of the part or the file name extension.
+        - Each upload creates a new CV, even when the same file was uploaded before.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: A PDF file with a file name.
+      responses:
+        '201':
+          description: Returns a `CvResponse`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CvResponse'
+        '400':
+          description: |-
+            - `CV_FILE_EMPTY`: The file has no content.
+            - `CV_FILE_NAME_INVALID`: The file has no name, or its name is blank or longer than allowed.
+            - `CV_FILE_INVALID_FORMAT`: The file does not start with the PDF signature (`%PDF-`), or it cannot be parsed as a PDF.
+            - `CV_FILE_ENCRYPTED`: The PDF needs a password to be opened.
+            - `CV_FILE_PAGE_COUNT_EXCEEDED`: The PDF has more pages than allowed.
+            - `CV_FILE_WITHOUT_TEXT`: The text extracted from the PDF is empty or only whitespace.
+            - `CV_FILE_TEXT_LENGTH_EXCEEDED`: The text extracted from the PDF, without leading or trailing whitespace, is longer than allowed.
+            - `MISSING_REQUEST_PART`: A required part of the multipart form is missing.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                CV_FILE_EMPTY:
+                  $ref: '#/components/examples/CV_FILE_EMPTY'
+                CV_FILE_NAME_INVALID:
+                  $ref: '#/components/examples/CV_FILE_NAME_INVALID'
+                CV_FILE_INVALID_FORMAT:
+                  $ref: '#/components/examples/CV_FILE_INVALID_FORMAT'
+                CV_FILE_ENCRYPTED:
+                  $ref: '#/components/examples/CV_FILE_ENCRYPTED'
+                CV_FILE_PAGE_COUNT_EXCEEDED:
+                  $ref: '#/components/examples/CV_FILE_PAGE_COUNT_EXCEEDED'
+                CV_FILE_WITHOUT_TEXT:
+                  $ref: '#/components/examples/CV_FILE_WITHOUT_TEXT'
+                CV_FILE_TEXT_LENGTH_EXCEEDED:
+                  $ref: '#/components/examples/CV_FILE_TEXT_LENGTH_EXCEEDED'
+                MISSING_REQUEST_PART:
+                  $ref: '#/components/examples/MISSING_REQUEST_PART'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '409':
+          description: '`CV_LIMIT_EXCEEDED`: The user already has the maximum number of CVs.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                CV_LIMIT_EXCEEDED:
+                  $ref: '#/components/examples/CV_LIMIT_EXCEEDED'
+        '413':
+          $ref: '#/components/responses/CV_FILE_SIZE_EXCEEDED'
+        '415':
+          $ref: '#/components/responses/UNSUPPORTED_MEDIA_TYPE'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+    get:
+      tags:
+        - CVs
+      operationId: listCvs
+      summary: List CVs
+      description: Returns all the CVs of the authenticated user, newest first.
+      responses:
+        '200':
+          description: Returns an array of `CvResponse`. The array is empty when the user has no CVs.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CvResponse'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+  /cvs/{publicId}:
+    get:
+      tags:
+        - CVs
+      operationId: getCvFile
+      summary: Get a CV file
+      description: Returns the PDF file of one CV of the authenticated user.
+      parameters:
+        - name: publicId
+          in: path
+          required: true
+          description: Identifier of the CV, from a `CvResponse`.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The body is the PDF file, byte for byte as it was uploaded.
+          headers:
+            Content-Disposition:
+              description: >-
+                The `Content-Disposition` header is `inline` and carries the CV's original file name. For a name
+                with non-ASCII characters, `filename` holds an ASCII version and `filename*` holds the exact name in
+                UTF-8, for example `inline; filename="Curriculum.pdf"; filename*=UTF-8''Curr%C3%ADculum.pdf`.
+              schema:
+                type: string
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/INVALID_REQUEST_PARAMETER'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          description: '`CV_NOT_FOUND`: No CV of the authenticated user has this `publicId`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                CV_NOT_FOUND:
+                  $ref: '#/components/examples/CV_NOT_FOUND'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+  /search-processes:
+    post:
+      tags:
+        - Search processes
+      operationId: createSearchProcess
+      summary: Create a search process
+      description: |-
+        Creates a search process for the authenticated user.
+
+        Limits:
+
+        - Search processes per user: 5.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSearchProcessRequest'
+      responses:
+        '201':
+          description: Returns a `SearchProcessResponse`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchProcessResponse'
+        '400':
+          description: |-
+            - `VALIDATION_ERROR`: `name` or `description` breaks a validation rule of the request body schema.
+            - `INVALID_REQUEST_BODY`: The body is missing, is not valid JSON, or a value has the wrong JSON type or is not a valid enum value.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                VALIDATION_ERROR:
+                  $ref: '#/components/examples/VALIDATION_ERROR_NAME'
+                INVALID_REQUEST_BODY:
+                  $ref: '#/components/examples/INVALID_REQUEST_BODY'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '409':
+          description: '`SEARCH_PROCESS_LIMIT_REACHED`: The user already has the maximum number of search processes.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                SEARCH_PROCESS_LIMIT_REACHED:
+                  $ref: '#/components/examples/SEARCH_PROCESS_LIMIT_REACHED'
+        '415':
+          $ref: '#/components/responses/UNSUPPORTED_MEDIA_TYPE'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+    get:
+      tags:
+        - Search processes
+      operationId: listSearchProcesses
+      summary: List search processes
+      description: Returns all the search processes of the authenticated user, newest first.
+      responses:
+        '200':
+          description: >-
+            Returns an array of `SearchProcessResponse`. The array is empty when the user has no search processes.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SearchProcessResponse'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+  /search-processes/{publicId}:
+    parameters:
+      - $ref: '#/components/parameters/searchProcessPublicIdAsPublicId'
+    get:
+      tags:
+        - Search processes
+      operationId: getSearchProcess
+      summary: Get a search process
+      description: Returns one search process of the authenticated user.
+      responses:
+        '200':
+          description: Returns a `SearchProcessResponse`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchProcessResponse'
+        '400':
+          $ref: '#/components/responses/INVALID_REQUEST_PARAMETER'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          $ref: '#/components/responses/SEARCH_PROCESS_NOT_FOUND_BY_PUBLIC_ID'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+    put:
+      tags:
+        - Search processes
+      operationId: updateSearchProcess
+      summary: Update a search process
+      description: |-
+        Replaces the name and the description of one search process of the authenticated user.
+
+        Both fields are replaced.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSearchProcessRequest'
+      responses:
+        '200':
+          description: Returns a `SearchProcessResponse`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchProcessResponse'
+              example:
+                publicId: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                name: Java backend jobs
+                description: Java backend roles in Madrid or remote
+                status: ACTIVE
+                currentConfigurationPublicId: null
+                cvPublicId: null
+                createdAt: '2026-12-03T14:10:27.615204Z'
+                updatedAt: '2026-12-03T14:12:48.204731Z'
+        '400':
+          description: |-
+            - `VALIDATION_ERROR`: `name` or `description` breaks a validation rule of the request body schema.
+            - `INVALID_REQUEST_BODY`: The body is missing, is not valid JSON, or a value has the wrong JSON type or is not a valid enum value.
+            - `INVALID_REQUEST_PARAMETER`: A path or query parameter has the wrong format or is out of range.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                VALIDATION_ERROR:
+                  $ref: '#/components/examples/VALIDATION_ERROR_NAME'
+                INVALID_REQUEST_BODY:
+                  $ref: '#/components/examples/INVALID_REQUEST_BODY'
+                INVALID_REQUEST_PARAMETER:
+                  $ref: '#/components/examples/INVALID_REQUEST_PARAMETER'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          $ref: '#/components/responses/SEARCH_PROCESS_NOT_FOUND_BY_PUBLIC_ID'
+        '415':
+          $ref: '#/components/responses/UNSUPPORTED_MEDIA_TYPE'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+    delete:
+      tags:
+        - Search processes
+      operationId: deleteSearchProcess
+      summary: Delete a search process
+      description: |-
+        Deletes one search process of the authenticated user and its data.
+
+        Deleting the process deletes its configurations, evaluations, favourites and analyses. It keeps the CV and the offers themselves.
+      responses:
+        '204':
+          description: No response body.
+        '400':
+          $ref: '#/components/responses/INVALID_REQUEST_PARAMETER'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          $ref: '#/components/responses/SEARCH_PROCESS_NOT_FOUND_BY_PUBLIC_ID'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+  /search-processes/{publicId}/pause:
+    parameters:
+      - $ref: '#/components/parameters/searchProcessPublicIdAsPublicId'
+    post:
+      tags:
+        - Search processes
+      operationId: pauseSearchProcess
+      summary: Pause a search process
+      description: |-
+        Sets the status of one search process of the authenticated user to `PAUSED`.
+
+        On a `PAUSED` process, nothing changes and the request succeeds.
+      responses:
+        '200':
+          description: Returns a `SearchProcessResponse`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchProcessResponse'
+              example:
+                publicId: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                name: Java backend jobs
+                description: Java backend roles in Madrid or remote
+                status: PAUSED
+                currentConfigurationPublicId: null
+                cvPublicId: null
+                createdAt: '2026-12-03T14:10:27.615204Z'
+                updatedAt: '2026-12-03T14:15:03.918462Z'
+        '400':
+          $ref: '#/components/responses/INVALID_REQUEST_PARAMETER'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          $ref: '#/components/responses/SEARCH_PROCESS_NOT_FOUND_BY_PUBLIC_ID'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+  /search-processes/{publicId}/resume:
+    parameters:
+      - $ref: '#/components/parameters/searchProcessPublicIdAsPublicId'
+    post:
+      tags:
+        - Search processes
+      operationId: resumeSearchProcess
+      summary: Resume a search process
+      description: |-
+        Sets the status of one search process of the authenticated user to `ACTIVE`.
+
+        On an `ACTIVE` process, nothing changes and the request succeeds.
+      responses:
+        '200':
+          description: Returns a `SearchProcessResponse`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchProcessResponse'
+              example:
+                publicId: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                name: Java backend jobs
+                description: Java backend roles in Madrid or remote
+                status: ACTIVE
+                currentConfigurationPublicId: null
+                cvPublicId: null
+                createdAt: '2026-12-03T14:10:27.615204Z'
+                updatedAt: '2026-12-03T14:16:41.327590Z'
+        '400':
+          $ref: '#/components/responses/INVALID_REQUEST_PARAMETER'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          $ref: '#/components/responses/SEARCH_PROCESS_NOT_FOUND_BY_PUBLIC_ID'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+  /search-processes/{publicId}/cv/{cvPublicId}:
+    parameters:
+      - $ref: '#/components/parameters/searchProcessPublicIdAsPublicId'
+      - $ref: '#/components/parameters/cvPublicId'
+    put:
+      tags:
+        - Search processes
+      operationId: assignCv
+      summary: Assign a CV
+      description: Assigns a CV of the authenticated user to one of their search processes.
+      responses:
+        '200':
+          description: Returns a `SearchProcessResponse`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchProcessResponse'
+              example:
+                publicId: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                name: Java backend jobs
+                description: Java backend roles in Madrid or remote
+                status: ACTIVE
+                currentConfigurationPublicId: null
+                cvPublicId: 3f6c9a1e-7b2d-4c8e-9a5f-1d2e3b4c5a69
+                createdAt: '2026-12-03T14:10:27.615204Z'
+                updatedAt: '2026-12-03T14:18:12.740395Z'
+        '400':
+          $ref: '#/components/responses/INVALID_REQUEST_PARAMETER'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          description: |-
+            - `SEARCH_PROCESS_NOT_FOUND`: No search process of the authenticated user has this `publicId`.
+            - `CV_NOT_FOUND`: No CV of the authenticated user has this `cvPublicId`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                SEARCH_PROCESS_NOT_FOUND:
+                  $ref: '#/components/examples/SEARCH_PROCESS_NOT_FOUND'
+                CV_NOT_FOUND:
+                  $ref: '#/components/examples/CV_NOT_FOUND'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+  /search-processes/{publicId}/configuration/{configurationPublicId}:
+    parameters:
+      - $ref: '#/components/parameters/searchProcessPublicIdAsPublicId'
+      - $ref: '#/components/parameters/configurationPublicId'
+    put:
+      tags:
+        - Search processes
+      operationId: setCurrentConfiguration
+      summary: Set the current configuration
+      description: |-
+        Sets the current configuration of one search process of the authenticated user.
+
+        Setting the first configuration of a process starts an immediate ingestion run.
+      responses:
+        '200':
+          description: Returns a `SearchProcessResponse`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchProcessResponse'
+              example:
+                publicId: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                name: Java backend jobs
+                description: Java backend roles in Madrid or remote
+                status: ACTIVE
+                currentConfigurationPublicId: c4e2a7b9-1f3d-4b6a-8e5c-2d9f7a1b3c58
+                cvPublicId: 3f6c9a1e-7b2d-4c8e-9a5f-1d2e3b4c5a69
+                createdAt: '2026-12-03T14:10:27.615204Z'
+                updatedAt: '2026-12-03T14:20:36.159827Z'
+        '400':
+          $ref: '#/components/responses/INVALID_REQUEST_PARAMETER'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          description: |-
+            - `SEARCH_PROCESS_NOT_FOUND`: No search process of the authenticated user has this `publicId`.
+            - `CONFIGURATION_NOT_FOUND`: No configuration of this search process has this `configurationPublicId`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                SEARCH_PROCESS_NOT_FOUND:
+                  $ref: '#/components/examples/SEARCH_PROCESS_NOT_FOUND'
+                CONFIGURATION_NOT_FOUND:
+                  $ref: '#/components/examples/CONFIGURATION_NOT_FOUND'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+  /search-processes/{searchProcessPublicId}/configurations:
+    parameters:
+      - $ref: '#/components/parameters/searchProcessPublicId'
+    post:
+      tags:
+        - Configurations
+      operationId: createConfiguration
+      summary: Create a configuration
+      description: |-
+        Creates a configuration in one search process of the authenticated user.
+
+        The new configuration does not become the current configuration of the search process; see Set the current configuration.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateConfigurationRequest'
+      responses:
+        '201':
+          description: Returns a `ConfigurationResponse`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigurationResponse'
+        '400':
+          description: |-
+            - `VALIDATION_ERROR`: A field breaks a validation rule of the request body schema.
+            - `INVALID_REQUEST_BODY`: The body is missing, is not valid JSON, or a value has the wrong JSON type or is not a valid enum value.
+            - `INVALID_REQUEST_PARAMETER`: A path or query parameter has the wrong format or is out of range.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                VALIDATION_ERROR:
+                  $ref: '#/components/examples/VALIDATION_ERROR_JOB_POSITION'
+                INVALID_REQUEST_BODY:
+                  $ref: '#/components/examples/INVALID_REQUEST_BODY'
+                INVALID_REQUEST_PARAMETER:
+                  $ref: '#/components/examples/INVALID_REQUEST_PARAMETER'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          $ref: '#/components/responses/SEARCH_PROCESS_NOT_FOUND_BY_SEARCH_PROCESS_PUBLIC_ID'
+        '415':
+          $ref: '#/components/responses/UNSUPPORTED_MEDIA_TYPE'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+    get:
+      tags:
+        - Configurations
+      operationId: listConfigurations
+      summary: List configurations
+      description: Returns all the configurations of one search process of the authenticated user, newest first.
+      responses:
+        '200':
+          description: >-
+            Returns an array of `ConfigurationResponse`. The array is empty when the search process has no
+            configurations.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ConfigurationResponse'
+        '400':
+          $ref: '#/components/responses/INVALID_REQUEST_PARAMETER'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          $ref: '#/components/responses/SEARCH_PROCESS_NOT_FOUND_BY_SEARCH_PROCESS_PUBLIC_ID'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+  /search-processes/{searchProcessPublicId}/configurations/{configurationPublicId}:
+    parameters:
+      - $ref: '#/components/parameters/searchProcessPublicId'
+      - $ref: '#/components/parameters/configurationPublicId'
+    get:
+      tags:
+        - Configurations
+      operationId: getConfiguration
+      summary: Get a configuration
+      description: Returns one configuration of one search process of the authenticated user.
+      responses:
+        '200':
+          description: Returns a `ConfigurationResponse`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigurationResponse'
+        '400':
+          $ref: '#/components/responses/INVALID_REQUEST_PARAMETER'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          description: |-
+            - `SEARCH_PROCESS_NOT_FOUND`: No search process of the authenticated user has this `searchProcessPublicId`.
+            - `CONFIGURATION_NOT_FOUND`: No configuration of this search process has this `configurationPublicId`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                SEARCH_PROCESS_NOT_FOUND:
+                  $ref: '#/components/examples/SEARCH_PROCESS_NOT_FOUND'
+                CONFIGURATION_NOT_FOUND:
+                  $ref: '#/components/examples/CONFIGURATION_NOT_FOUND'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+  /search-processes/{searchProcessPublicId}/offers:
+    parameters:
+      - $ref: '#/components/parameters/searchProcessPublicId'
+    get:
+      tags:
+        - Offers
+      operationId: listOffers
+      summary: List offers
+      description: Returns one page of the offers of one search process of the authenticated user.
+      parameters:
+        - name: favourite
+          in: query
+          required: false
+          description: >-
+            `true` returns only the favourite offers, `false` only the other ones. Without it, all the offers are
+            returned.
+          schema:
+            type: boolean
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/size'
+        - name: sort
+          in: query
+          required: false
+          description: |-
+            Format `<field>[,<direction>]`. Fields (case-sensitive): `receivedAt`, `publicationDate`, `score`. Direction: `asc` or `desc` (case-insensitive), default `desc`.
+
+            Ties are broken first by `receivedAt` descending (unless it is the sorted field) and then by a fixed internal order, whatever the requested direction. So the order is always fully determined.
+          schema:
+            type: string
+            default: receivedAt,desc
+      responses:
+        '200':
+          description: Returns a page whose `content` items are `OfferSummaryResponse`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfferSummaryPageResponse'
+        '400':
+          $ref: '#/components/responses/INVALID_REQUEST_PARAMETER'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          $ref: '#/components/responses/SEARCH_PROCESS_NOT_FOUND_BY_SEARCH_PROCESS_PUBLIC_ID'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+  /search-processes/{searchProcessPublicId}/offers/{offerPublicId}:
+    parameters:
+      - $ref: '#/components/parameters/searchProcessPublicId'
+      - $ref: '#/components/parameters/offerPublicId'
+    get:
+      tags:
+        - Offers
+      operationId: getOffer
+      summary: Get an offer
+      description: |-
+        Returns one offer of one search process of the authenticated user, with all its evaluations.
+
+        A successful request marks the offer as read, whatever the process status. A failed request changes nothing.
+      responses:
+        '200':
+          description: Returns an `OfferDetailResponse`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfferDetailResponse'
+        '400':
+          $ref: '#/components/responses/INVALID_REQUEST_PARAMETER'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          $ref: '#/components/responses/SEARCH_PROCESS_OR_OFFER_NOT_FOUND'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+  /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/evaluations:
+    parameters:
+      - $ref: '#/components/parameters/searchProcessPublicId'
+      - $ref: '#/components/parameters/offerPublicId'
+    post:
+      tags:
+        - Offers
+      operationId: evaluateOffer
+      summary: Evaluate an offer
+      description: |-
+        Scores one offer of one search process of the authenticated user with the process's current configuration, and saves the result as a new evaluation.
+
+        Preconditions: The search process has a current configuration.
+
+        The new evaluation becomes the current one.
+
+        A process has at most one evaluation of an offer per configuration, so an offer can be evaluated again only after the current configuration changes; see Set the current configuration.
+      responses:
+        '201':
+          description: Returns an `OfferEvaluationResponse`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfferEvaluationResponse'
+        '400':
+          $ref: '#/components/responses/INVALID_REQUEST_PARAMETER'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          $ref: '#/components/responses/SEARCH_PROCESS_OR_OFFER_NOT_FOUND'
+        '409':
+          description: |-
+            - `SEARCH_PROCESS_WITHOUT_CONFIGURATION`: The search process has no current configuration.
+            - `EVALUATION_ALREADY_EXISTS`: The search process already evaluated this offer with its current configuration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                SEARCH_PROCESS_WITHOUT_CONFIGURATION:
+                  $ref: '#/components/examples/SEARCH_PROCESS_WITHOUT_CONFIGURATION'
+                EVALUATION_ALREADY_EXISTS:
+                  $ref: '#/components/examples/EVALUATION_ALREADY_EXISTS'
+        '429':
+          description: >-
+            `EVALUATION_LIMIT_EXCEEDED`: The user reached the manual evaluation limit. Manual evaluations per user:
+            20 per rolling 24 hours.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                EVALUATION_LIMIT_EXCEEDED:
+                  $ref: '#/components/examples/EVALUATION_LIMIT_EXCEEDED'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+        '503':
+          description: '`EVALUATION_UNAVAILABLE`: The AI call failed. Nothing is saved, and the client can try again.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                EVALUATION_UNAVAILABLE:
+                  $ref: '#/components/examples/EVALUATION_UNAVAILABLE'
+  /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/favourite:
+    parameters:
+      - $ref: '#/components/parameters/searchProcessPublicId'
+      - $ref: '#/components/parameters/offerPublicId'
+    put:
+      tags:
+        - Offers
+      operationId: addOfferToFavourites
+      summary: Add an offer to favourites
+      description: |-
+        Marks one offer of one search process of the authenticated user as a favourite in that process.
+
+        On a favourite offer, nothing changes and the request succeeds.
+      responses:
+        '204':
+          description: No response body.
+        '400':
+          $ref: '#/components/responses/INVALID_REQUEST_PARAMETER'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          $ref: '#/components/responses/SEARCH_PROCESS_OR_OFFER_NOT_FOUND'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+    delete:
+      tags:
+        - Offers
+      operationId: removeOfferFromFavourites
+      summary: Remove an offer from favourites
+      description: Removes the favourite mark of one offer of one search process of the authenticated user.
+      responses:
+        '204':
+          description: No response body.
+        '400':
+          $ref: '#/components/responses/INVALID_REQUEST_PARAMETER'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          $ref: '#/components/responses/SEARCH_PROCESS_OR_OFFER_NOT_FOUND'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+  /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/analyses:
+    parameters:
+      - $ref: '#/components/parameters/searchProcessPublicId'
+      - $ref: '#/components/parameters/offerPublicId'
+    get:
+      tags:
+        - Analyses
+      operationId: listAnalyses
+      summary: List analyses
+      description: >-
+        Returns all the analyses of one offer of one search process of the authenticated user, newest first.
+      responses:
+        '200':
+          description: >-
+            Returns an array of `AnalysisResponse`. The array is empty when the offer has no analyses in the search
+            process.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AnalysisResponse'
+        '400':
+          $ref: '#/components/responses/INVALID_REQUEST_PARAMETER'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          $ref: '#/components/responses/SEARCH_PROCESS_OR_OFFER_NOT_FOUND'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+    post:
+      tags:
+        - Analyses
+      operationId: analyzeOffer
+      summary: Analyze an offer
+      description: |-
+        Analyzes one offer of one search process of the authenticated user with the process's current configuration and CV, and saves the result as a new analysis.
+
+        Preconditions: The search process has a current configuration and a CV.
+      responses:
+        '201':
+          description: Returns an `AnalysisResponse`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalysisResponse'
+        '400':
+          $ref: '#/components/responses/INVALID_REQUEST_PARAMETER'
+        '401':
+          $ref: '#/components/responses/ACCESS_TOKEN_INVALID'
+        '404':
+          $ref: '#/components/responses/SEARCH_PROCESS_OR_OFFER_NOT_FOUND'
+        '409':
+          description: |-
+            - `SEARCH_PROCESS_WITHOUT_CONFIGURATION`: The search process has no current configuration.
+            - `SEARCH_PROCESS_WITHOUT_CV`: The search process has no CV.
+            - `ANALYSIS_ALREADY_EXISTS`: The offer already has an analysis with the search process's current configuration and CV.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                SEARCH_PROCESS_WITHOUT_CONFIGURATION:
+                  $ref: '#/components/examples/SEARCH_PROCESS_WITHOUT_CONFIGURATION'
+                SEARCH_PROCESS_WITHOUT_CV:
+                  $ref: '#/components/examples/SEARCH_PROCESS_WITHOUT_CV'
+                ANALYSIS_ALREADY_EXISTS:
+                  $ref: '#/components/examples/ANALYSIS_ALREADY_EXISTS'
+        '429':
+          description: >-
+            `ANALYSIS_LIMIT_EXCEEDED`: The user reached the analysis limit. Analyses per user: 10 per rolling
+            24 hours.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                ANALYSIS_LIMIT_EXCEEDED:
+                  $ref: '#/components/examples/ANALYSIS_LIMIT_EXCEEDED'
+        '500':
+          $ref: '#/components/responses/INTERNAL_ERROR'
+        '503':
+          description: '`ANALYSIS_UNAVAILABLE`: The AI call failed. Nothing is saved, and the client can try again.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                ANALYSIS_UNAVAILABLE:
+                  $ref: '#/components/examples/ANALYSIS_UNAVAILABLE'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Access token: a JWT (JSON Web Token: a signed string). It authenticates requests to protected endpoints.
+        It is valid for 15 minutes.
+  parameters:
+    page:
+      name: page
+      in: query
+      required: false
+      description: Page number, 0-based.
+      schema:
+        type: integer
+        default: 0
+        minimum: 0
+    size:
+      name: size
+      in: query
+      required: false
+      description: Page size.
+      schema:
+        type: integer
+        default: 20
+        minimum: 1
+        maximum: 100
+    searchProcessPublicIdAsPublicId:
+      name: publicId
+      in: path
+      required: true
+      description: Identifier of the search process, from a `SearchProcessResponse`.
+      schema:
+        type: string
+        format: uuid
+    searchProcessPublicId:
+      name: searchProcessPublicId
+      in: path
+      required: true
+      description: Identifier of the search process, from a `SearchProcessResponse`.
+      schema:
+        type: string
+        format: uuid
+    cvPublicId:
+      name: cvPublicId
+      in: path
+      required: true
+      description: Identifier of the CV, from a `CvResponse`.
+      schema:
+        type: string
+        format: uuid
+    configurationPublicId:
+      name: configurationPublicId
+      in: path
+      required: true
+      description: Identifier of the configuration, from a `ConfigurationResponse`.
+      schema:
+        type: string
+        format: uuid
+    offerPublicId:
+      name: offerPublicId
+      in: path
+      required: true
+      description: Identifier of the offer, from an `OfferSummaryResponse`.
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    SearchProcessStatus:
+      type: string
+      description: |-
+        Field `status` of a search process.
+
+        - `ACTIVE`: Ingestion collects offers for the process, if it has a current configuration.
+        - `PAUSED`: Ingestion skips the process. Its offers stay available. Manual evaluations and analyses still work.
+      enum:
+        - ACTIVE
+        - PAUSED
+    ConfigurationWorkMode:
+      type: string
+      description: |-
+        Field `workMode` of a configuration. `null` means no preference.
+
+        - `REMOTE`: The user wants remote work.
+        - `HYBRID`: The user wants hybrid work.
+        - `ONSITE`: The user wants on-site work.
+      nullable: true
+      enum:
+        - REMOTE
+        - HYBRID
+        - ONSITE
+        - null
+    OfferWorkMode:
+      type: string
+      description: |-
+        Field `workMode` of an offer.
+
+        - `REMOTE`: The offer is fully remote, or remote from some countries only.
+        - `HYBRID`: The offer is part remote, part on site.
+        - `ONSITE`: The offer has no remote work.
+        - `UNKNOWN`: Get on Board does not state the work mode.
+      enum:
+        - REMOTE
+        - HYBRID
+        - ONSITE
+        - UNKNOWN
+    UserResponse:
+      type: object
+      required:
+        - publicId
+        - email
+        - createdAt
+        - updatedAt
+      properties:
+        publicId:
+          type: string
+          format: uuid
+          description: Identifier of the account, generated by the server at registration.
+        email:
+          type: string
+          description: Email of the account, as stored at registration.
+        createdAt:
+          type: string
+          format: date-time
+          description: Time when the account was created, at registration.
+        updatedAt:
+          type: string
+          format: date-time
+          description: >-
+            Time of the last change to the account. It is set at registration and updated on each password change.
+      example:
+        publicId: 8b1f3c2e-5d4a-4e7b-9c6f-2a1d0e9b7c34
+        email: john.doe@example.com
+        createdAt: '2026-12-03T13:55:12.345678Z'
+        updatedAt: '2026-12-03T13:55:12.345678Z'
+    AuthResponse:
+      type: object
+      required:
+        - accessToken
+        - refreshToken
+        - expiresInSeconds
+      properties:
+        accessToken:
+          type: string
+          description: New access token, issued with this response.
+        refreshToken:
+          type: string
+          description: New refresh token, issued with this response. It is valid for 7 days from when it is issued.
+        expiresInSeconds:
+          type: integer
+          description: Lifetime of `accessToken`, in seconds, counted from when it was issued.
+      example:
+        accessToken: eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJqb2JsZW5zIiwic3ViIjoiOGIxZjNjMmUtNWQ0YS00ZTdiLTljNmYtMmExZDBlOWI3YzM0IiwiaWF0IjoxNzk2MzA2NDAwLCJleHAiOjE3OTYzMDczMDB9.Xq2mV9cN4rT7yH1kL8pZ3wB6sD0fJ5gA2eU7iO4nR1c
+        refreshToken: q3Zr8YkT1mVbN0xWcH5sLpE2uJ9aFgD7iRoK4tSyX6w
+        expiresInSeconds: 900
+    SearchProcessResponse:
+      type: object
+      required:
+        - publicId
+        - name
+        - description
+        - status
+        - currentConfigurationPublicId
+        - cvPublicId
+        - createdAt
+        - updatedAt
+      properties:
+        publicId:
+          type: string
+          format: uuid
+          description: Identifier of the search process, generated by the server when the process is created.
+        name:
+          type: string
+          description: Name given by the user. The server strips leading and trailing whitespace before storing it.
+        description:
+          type: string
+          nullable: true
+          description: >-
+            Description given by the user. The server strips leading and trailing whitespace before storing it.
+            It stores `null` when the user sent none, an empty string or only whitespace.
+        status:
+          allOf:
+            - $ref: '#/components/schemas/SearchProcessStatus'
+          description: >-
+            Current status of the process. No scheduler or background job changes the status of a search process.
+        currentConfigurationPublicId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Configuration that the process uses now. `null` until one is set.
+        cvPublicId:
+          type: string
+          format: uuid
+          nullable: true
+          description: CV assigned to the process. `null` until one is assigned.
+        createdAt:
+          type: string
+          format: date-time
+          description: Time when the process was created. It never changes.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Time of the last change, including status, CV and configuration changes.
+      example:
+        publicId: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+        name: Backend jobs
+        description: Java backend roles in Madrid
+        status: ACTIVE
+        currentConfigurationPublicId: null
+        cvPublicId: null
+        createdAt: '2026-12-03T14:10:27.615204Z'
+        updatedAt: '2026-12-03T14:10:27.615204Z'
+    ConfigurationResponse:
+      type: object
+      required:
+        - publicId
+        - name
+        - description
+        - jobPosition
+        - excludedKeywords
+        - technologies
+        - experience
+        - location
+        - workMode
+        - createdAt
+      properties:
+        publicId:
+          type: string
+          format: uuid
+          description: Identifier of the configuration, generated by the server when the configuration is created.
+        name:
+          type: string
+          description: Name given by the user. The server strips leading and trailing whitespace before storing it.
+        description:
+          type: string
+          nullable: true
+          description: >-
+            Description given by the user. The server strips leading and trailing whitespace before storing it.
+            It stores `null` when the user sent none, an empty string or only whitespace.
+        jobPosition:
+          type: string
+          description: >-
+            Job title searched for. The server strips leading and trailing whitespace before storing it.
+            Ingestion uses it as the search text on Get on Board.
+        excludedKeywords:
+          type: string
+          nullable: true
+          description: >-
+            Keywords that the user does not want in an offer, as a list separated by `, `. Before storing it,
+            the server splits the value at each comma, strips leading and trailing whitespace from each item,
+            drops empty items and drops repeated items, ignoring case and keeping the first one.
+            It stores `null` when no item is left.
+        technologies:
+          type: string
+          nullable: true
+          description: >-
+            Technologies that the user wants, as a list separated by `, `. The server normalizes it in the same way
+            as `excludedKeywords` before storing it.
+        experience:
+          type: string
+          nullable: true
+          description: >-
+            Experience level that the user wants, as free text. The server strips leading and trailing whitespace
+            before storing it. It stores `null` when the user sent none, an empty string or only whitespace.
+        location:
+          type: string
+          nullable: true
+          description: >-
+            Location that the user wants, as free text. The server strips leading and trailing whitespace before
+            storing it. It stores `null` when the user sent none, an empty string or only whitespace.
+        workMode:
+          allOf:
+            - $ref: '#/components/schemas/ConfigurationWorkMode'
+          description: Work mode that the user wants, as sent by the user.
+        createdAt:
+          type: string
+          format: date-time
+          description: Time when the configuration was created.
+      example:
+        publicId: c4e2a7b9-1f3d-4b6a-8e5c-2d9f7a1b3c58
+        name: Java backend in Madrid
+        description: Mid-level backend roles with Java
+        jobPosition: Backend developer
+        excludedKeywords: PHP, .NET
+        technologies: Java, Spring Boot, PostgreSQL
+        experience: 3 years
+        location: Madrid, Spain
+        workMode: HYBRID
+        createdAt: '2026-12-03T14:19:27.583041Z'
+    CvResponse:
+      type: object
+      required:
+        - publicId
+        - fileName
+        - createdAt
+      properties:
+        publicId:
+          type: string
+          format: uuid
+          description: Identifier of the CV, generated by the server when the CV is uploaded.
+        fileName:
+          type: string
+          description: Name of the uploaded file, as the client sent it. The server does not change it.
+        createdAt:
+          type: string
+          format: date-time
+          description: Time when the CV was uploaded.
+      example:
+        publicId: 3f6c9a1e-7b2d-4c8e-9a5f-1d2e3b4c5a69
+        fileName: john-doe-cv.pdf
+        createdAt: '2026-12-03T14:02:31.482915Z'
+    OfferBase:
+      type: object
+      required:
+        - publicId
+        - title
+        - technologies
+        - experience
+        - location
+        - workMode
+        - jobPlatform
+        - advertiser
+        - publicationDate
+        - receivedAt
+        - score
+        - justification
+        - configurationPublicId
+        - configurationName
+        - favourite
+      properties:
+        publicId:
+          type: string
+          format: uuid
+          description: Identifier of the offer, generated by the server when it stores the offer.
+        title:
+          type: string
+          description: Title of the offer, from Get on Board.
+        technologies:
+          type: string
+          description: >-
+            Technologies of the offer, from its Get on Board tags, as a list separated by `, `.
+            An empty string when the offer has no tags.
+        experience:
+          type: string
+          nullable: true
+          description: >-
+            Experience level that the offer asks for, filled in by the AI. `null` when the offer does not state it.
+        location:
+          type: string
+          nullable: true
+          description: Location of the offer, filled in by the AI. `null` when the offer does not state it.
+        workMode:
+          allOf:
+            - $ref: '#/components/schemas/OfferWorkMode'
+          description: Work mode of the offer.
+        jobPlatform:
+          type: string
+          description: Platform the offer comes from. Always `Get on Board`.
+        advertiser:
+          type: string
+          description: Company that published the offer. `Unknown` when Get on Board gives none.
+        publicationDate:
+          type: string
+          format: date-time
+          description: Time when the offer was published on Get on Board.
+        receivedAt:
+          type: string
+          format: date-time
+          description: Time when the current evaluation was saved.
+        score:
+          type: number
+          description: '`score` of the current evaluation (see OfferEvaluationResponse).'
+        justification:
+          type: string
+          description: '`justification` of the current evaluation (see OfferEvaluationResponse).'
+        configurationPublicId:
+          type: string
+          format: uuid
+          description: Configuration used for the current evaluation.
+        configurationName:
+          type: string
+          description: Name of that configuration.
+        favourite:
+          type: boolean
+          description: Whether the offer is a favourite in this search process.
+    OfferSummaryResponse:
+      description: An offer in a search process, with its current evaluation.
+      allOf:
+        - $ref: '#/components/schemas/OfferBase'
+        - type: object
+          required:
+            - unread
+          properties:
+            unread:
+              type: boolean
+              description: >-
+                Read state of the current evaluation. No endpoint marks an offer as unread directly. Listing offers
+                does not change their read state.
+      example:
+        publicId: e7d3b1a5-6c2f-4e8d-9b4a-1f5c7e9d2a36
+        title: Desarrollador Backend Java
+        technologies: Java, Spring Boot, PostgreSQL, Docker
+        experience: Semi Senior (3+ años)
+        location: Madrid, España
+        workMode: HYBRID
+        jobPlatform: Get on Board
+        advertiser: Acme Tech
+        publicationDate: '2026-12-02T09:30:00Z'
+        receivedAt: '2026-12-03T14:21:05.482317Z'
+        score: 85.00
+        justification: Encaja con Java, Spring Boot y PostgreSQL, en Madrid y con modalidad híbrida.
+        unread: true
+        configurationPublicId: c4e2a7b9-1f3d-4b6a-8e5c-2d9f7a1b3c58
+        configurationName: Java backend in Madrid
+        favourite: false
+    OfferDetailResponse:
+      description: An offer in a search process, with its current evaluation and all its evaluations.
+      allOf:
+        - $ref: '#/components/schemas/OfferBase'
+        - type: object
+          required:
+            - description
+            - url
+            - evaluations
+          properties:
+            description:
+              type: string
+              description: Text of the offer, from Get on Board.
+            url:
+              type: string
+              description: Public URL of the offer on Get on Board.
+            evaluations:
+              type: array
+              description: >-
+                All the evaluations of the offer in this search process, newest first.
+                The first one is the current evaluation.
+              items:
+                $ref: '#/components/schemas/OfferEvaluationResponse'
+      example:
+        publicId: e7d3b1a5-6c2f-4e8d-9b4a-1f5c7e9d2a36
+        title: Desarrollador Backend Java
+        description: Buscamos un desarrollador backend con Java y Spring Boot para nuestro equipo de pagos.
+        url: https://www.getonbrd.com/jobs/programming/desarrollador-backend-java-acme-tech-madrid
+        technologies: Java, Spring Boot, PostgreSQL, Docker
+        experience: Semi Senior (3+ años)
+        location: Madrid, España
+        workMode: HYBRID
+        jobPlatform: Get on Board
+        advertiser: Acme Tech
+        publicationDate: '2026-12-02T09:30:00Z'
+        receivedAt: '2026-12-03T14:21:05.482317Z'
+        score: 85.00
+        justification: Encaja con Java, Spring Boot y PostgreSQL, en Madrid y con modalidad híbrida.
+        configurationPublicId: c4e2a7b9-1f3d-4b6a-8e5c-2d9f7a1b3c58
+        configurationName: Java backend in Madrid
+        favourite: false
+        evaluations:
+          - configurationPublicId: c4e2a7b9-1f3d-4b6a-8e5c-2d9f7a1b3c58
+            configurationName: Java backend in Madrid
+            score: 85.00
+            justification: Encaja con Java, Spring Boot y PostgreSQL, en Madrid y con modalidad híbrida.
+            evaluatedAt: '2026-12-03T14:21:05.482317Z'
+    OfferEvaluationResponse:
+      type: object
+      description: One score of an offer in a search process, made with one configuration.
+      required:
+        - configurationPublicId
+        - configurationName
+        - score
+        - justification
+        - evaluatedAt
+      properties:
+        configurationPublicId:
+          type: string
+          format: uuid
+          description: Configuration used for the score.
+        configurationName:
+          type: string
+          description: Name of that configuration.
+        score:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Given by the AI. Higher means a better match.
+        justification:
+          type: string
+          maxLength: 500
+          description: Short explanation of the score, written by the AI.
+        evaluatedAt:
+          type: string
+          format: date-time
+          description: Time when the evaluation was saved, by ingestion or by a manual evaluation.
+      example:
+        configurationPublicId: 5b8f2d4c-9a1e-4c7b-8d3f-6e2a9c1b4f70
+        configurationName: Remote Java backend
+        score: 72
+        justification: Pide Java y Spring Boot, pero la modalidad es híbrida en Madrid y no remota.
+        evaluatedAt: '2026-12-03T14:32:18.906154Z'
+    AnalysisResponse:
+      type: object
+      description: One AI analysis of an offer in a search process, made with one configuration and one CV.
+      required:
+        - configurationPublicId
+        - configurationName
+        - cvPublicId
+        - cvFileName
+        - result
+        - analyzedAt
+      properties:
+        configurationPublicId:
+          type: string
+          format: uuid
+          description: Configuration used for the analysis.
+        configurationName:
+          type: string
+          description: Name of that configuration.
+        cvPublicId:
+          type: string
+          format: uuid
+          description: CV used for the analysis.
+        cvFileName:
+          type: string
+          description: File name of that CV.
+        result:
+          allOf:
+            - $ref: '#/components/schemas/AnalysisResultResponse'
+          description: Text of the analysis, written by the AI.
+        analyzedAt:
+          type: string
+          format: date-time
+          description: Time when the analysis was saved.
+      example:
+        configurationPublicId: 5b8f2d4c-9a1e-4c7b-8d3f-6e2a9c1b4f70
+        configurationName: Remote Java backend
+        cvPublicId: 3f6c9a1e-7b2d-4c8e-9a5f-1d2e3b4c5a69
+        cvFileName: john-doe-cv.pdf
+        result:
+          relevance: La oferta encaja con tu experiencia en Java y Spring Boot, pero es híbrida en Madrid y no remota como buscas.
+          applicationTips: Destaca tus proyectos con Spring Boot y PostgreSQL y pregunta si admiten más días de teletrabajo.
+          cvStrengths: Experiencia con Java, Spring Boot y PostgreSQL.
+          cvGaps: El CV no muestra experiencia con Docker.
+          cvSuggestions: Añade los proyectos en los que usaste Docker, si los tienes.
+        analyzedAt: '2026-12-03T14:35:47.218903Z'
+    AnalysisResultResponse:
+      type: object
+      description: All fields are text written by the AI and are never blank.
+      required:
+        - relevance
+        - applicationTips
+        - cvStrengths
+        - cvGaps
+        - cvSuggestions
+      properties:
+        relevance:
+          type: string
+          description: >-
+            Why the offer matters, or not, for what the user is looking for, including whether its level fits
+            the user.
+        applicationTips:
+          type: string
+          description: What to highlight from the CV and how to approach the application.
+        cvStrengths:
+          type: string
+          description: What in the CV matches what the offer asks for.
+        cvGaps:
+          type: string
+          description: What the offer asks for that the CV does not show.
+        cvSuggestions:
+          type: string
+          description: Concrete changes to adapt the CV to the offer.
+    RefreshTokenRequest:
+      type: object
+      required:
+        - refreshToken
+      properties:
+        refreshToken:
+          type: string
+          description: Not blank. A refresh token from an AuthResponse.
+      example:
+        refreshToken: q3Zr8YkT1mVbN0xWcH5sLpE2uJ9aFgD7iRoK4tSyX6w
+    RegisterRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          description: Not blank.
+        password:
+          type: string
+          minLength: 8
+          description: Not blank; at most 72 bytes in UTF-8.
+      example:
+        email: john.doe@example.com
+        password: S3cure-Passw0rd
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          description: Not blank.
+        password:
+          type: string
+          description: Not blank; at most 72 bytes in UTF-8.
+      example:
+        email: john.doe@example.com
+        password: S3cure-Passw0rd
+    ChangePasswordRequest:
+      type: object
+      required:
+        - currentPassword
+        - newPassword
+      properties:
+        currentPassword:
+          type: string
+          description: Not blank; at most 72 bytes in UTF-8.
+        newPassword:
+          type: string
+          minLength: 8
+          description: Not blank; at most 72 bytes in UTF-8.
+      example:
+        currentPassword: S3cure-Passw0rd
+        newPassword: N3w-S3cure-Passw0rd
+    DeleteAccountRequest:
+      type: object
+      required:
+        - password
+      properties:
+        password:
+          type: string
+          description: Not blank; at most 72 bytes in UTF-8.
+      example:
+        password: N3w-S3cure-Passw0rd
+    CreateSearchProcessRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          description: Not blank.
+        description:
+          type: string
+          maxLength: 2000
+      example:
+        name: Backend jobs
+        description: Java backend roles in Madrid
+    UpdateSearchProcessRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          description: Not blank.
+        description:
+          type: string
+          nullable: true
+          maxLength: 2000
+          description: Omitting `description`, or sending it as `null`, removes the current description.
+      example:
+        name: Java backend jobs
+        description: Java backend roles in Madrid or remote
+    CreateConfigurationRequest:
+      type: object
+      required:
+        - name
+        - jobPosition
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          description: Not blank.
+        description:
+          type: string
+          maxLength: 2000
+        jobPosition:
+          type: string
+          maxLength: 255
+          description: Not blank.
+        excludedKeywords:
+          type: string
+          maxLength: 2000
+          description: Items separated by commas.
+        technologies:
+          type: string
+          maxLength: 2000
+          description: Items separated by commas.
+        experience:
+          type: string
+          maxLength: 100
+        location:
+          type: string
+          maxLength: 255
+        workMode:
+          $ref: '#/components/schemas/ConfigurationWorkMode'
+      example:
+        name: Java backend in Madrid
+        description: Mid-level backend roles with Java
+        jobPosition: Backend developer
+        excludedKeywords: PHP, .NET
+        technologies: Java, Spring Boot, PostgreSQL
+        experience: 3 years
+        location: Madrid, Spain
+        workMode: HYBRID
+    ErrorCode:
+      type: string
+      enum:
+        - ACCESS_TOKEN_INVALID
+        - INVALID_REQUEST_BODY
+        - UNSUPPORTED_MEDIA_TYPE
+        - MISSING_REQUEST_PART
+        - CV_FILE_SIZE_EXCEEDED
+        - INVALID_REQUEST_PARAMETER
+        - INTERNAL_ERROR
+        - VALIDATION_ERROR
+        - INVALID_CURRENT_PASSWORD
+        - NEW_PASSWORD_SAME_AS_CURRENT
+        - CV_FILE_EMPTY
+        - CV_FILE_NAME_INVALID
+        - CV_FILE_INVALID_FORMAT
+        - CV_FILE_ENCRYPTED
+        - CV_FILE_PAGE_COUNT_EXCEEDED
+        - CV_FILE_WITHOUT_TEXT
+        - CV_FILE_TEXT_LENGTH_EXCEEDED
+        - INVALID_CREDENTIALS
+        - REFRESH_TOKEN_INVALID
+        - USER_NOT_FOUND
+        - CV_NOT_FOUND
+        - SEARCH_PROCESS_NOT_FOUND
+        - CONFIGURATION_NOT_FOUND
+        - OFFER_NOT_FOUND
+        - EMAIL_ALREADY_EXISTS
+        - CV_LIMIT_EXCEEDED
+        - SEARCH_PROCESS_LIMIT_REACHED
+        - SEARCH_PROCESS_WITHOUT_CONFIGURATION
+        - SEARCH_PROCESS_WITHOUT_CV
+        - EVALUATION_ALREADY_EXISTS
+        - ANALYSIS_ALREADY_EXISTS
+        - EVALUATION_LIMIT_EXCEEDED
+        - ANALYSIS_LIMIT_EXCEEDED
+        - EVALUATION_UNAVAILABLE
+        - ANALYSIS_UNAVAILABLE
+    ApiError:
+      type: object
+      required:
+        - code
+        - message
+        - path
+        - timestamp
+      properties:
+        code:
+          allOf:
+            - $ref: '#/components/schemas/ErrorCode'
+          description: Error code.
+        message:
+          type: string
+          description: Fixed English message of the code. It never contains internal details.
+        path:
+          type: string
+          description: Request path, including the base path `/api/v1`.
+        timestamp:
+          type: string
+          format: date-time
+          description: Time of the error.
+        details:
+          type: array
+          description: >-
+            Present only for `VALIDATION_ERROR`. One entry per failed rule. A field can appear more than once.
+          items:
+            type: object
+            required:
+              - field
+              - message
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+      example:
+        code: VALIDATION_ERROR
+        message: Validation failed for the request
+        path: /api/v1/auth/login
+        timestamp: '2026-12-03T14:05:09.123456Z'
+        details:
+          - field: email
+            message: must be a well-formed email address
+    OfferSummaryPageResponse:
+      type: object
+      required:
+        - content
+        - page
+        - size
+        - totalElements
+        - totalPages
+      properties:
+        content:
+          type: array
+          description: Items of this page.
+          items:
+            $ref: '#/components/schemas/OfferSummaryResponse'
+        page:
+          type: integer
+          description: Requested page number, 0-based.
+        size:
+          type: integer
+          description: Requested page size. The last page can hold fewer items.
+        totalElements:
+          type: integer
+          description: Number of items in the whole listing.
+        totalPages:
+          type: integer
+          description: Number of pages in the whole listing.
+      example:
+        content:
+          - publicId: e7d3b1a5-6c2f-4e8d-9b4a-1f5c7e9d2a36
+            title: Desarrollador Backend Java
+            technologies: Java, Spring Boot, PostgreSQL, Docker
+            experience: Semi Senior (3+ años)
+            location: Madrid, España
+            workMode: HYBRID
+            jobPlatform: Get on Board
+            advertiser: Acme Tech
+            publicationDate: '2026-12-02T09:30:00Z'
+            receivedAt: '2026-12-03T14:21:05.482317Z'
+            score: 85.00
+            justification: Encaja con Java, Spring Boot y PostgreSQL, en Madrid y con modalidad híbrida.
+            unread: true
+            configurationPublicId: c4e2a7b9-1f3d-4b6a-8e5c-2d9f7a1b3c58
+            configurationName: Java backend in Madrid
+            favourite: false
+        page: 0
+        size: 20
+        totalElements: 1
+        totalPages: 1
+  # Error responses shared by several operations. An operation has one response per status: when one of these
+  # responses covers a status, the operation $refs it; otherwise the operation has an inline response with schema
+  # ApiError and one named example per error code, by $ref to #/components/examples/<CODE>.
+  responses:
+    USER_NOT_FOUND:
+      description: '`USER_NOT_FOUND`: The account was deleted while the request was being handled.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            USER_NOT_FOUND:
+              $ref: '#/components/examples/USER_NOT_FOUND'
+    SEARCH_PROCESS_NOT_FOUND_BY_PUBLIC_ID:
+      description: '`SEARCH_PROCESS_NOT_FOUND`: No search process of the authenticated user has this `publicId`.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            SEARCH_PROCESS_NOT_FOUND:
+              $ref: '#/components/examples/SEARCH_PROCESS_NOT_FOUND'
+    SEARCH_PROCESS_NOT_FOUND_BY_SEARCH_PROCESS_PUBLIC_ID:
+      description: '`SEARCH_PROCESS_NOT_FOUND`: No search process of the authenticated user has this `searchProcessPublicId`.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            SEARCH_PROCESS_NOT_FOUND:
+              $ref: '#/components/examples/SEARCH_PROCESS_NOT_FOUND'
+    SEARCH_PROCESS_OR_OFFER_NOT_FOUND:
+      description: |-
+        - `SEARCH_PROCESS_NOT_FOUND`: No search process of the authenticated user has this `searchProcessPublicId`.
+        - `OFFER_NOT_FOUND`: The search process has not evaluated an offer with this `offerPublicId`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            SEARCH_PROCESS_NOT_FOUND:
+              $ref: '#/components/examples/SEARCH_PROCESS_NOT_FOUND'
+            OFFER_NOT_FOUND:
+              $ref: '#/components/examples/OFFER_NOT_FOUND'
+    ACCESS_TOKEN_INVALID:
+      description: |-
+        The request has no valid access token. A protected endpoint rejects the request with `ACCESS_TOKEN_INVALID` when:
+
+        - the `Authorization` header is missing or does not start with `Bearer ` (case-sensitive);
+        - the access token is invalid or expired;
+        - the user of the access token no longer exists.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            ACCESS_TOKEN_INVALID:
+              $ref: '#/components/examples/ACCESS_TOKEN_INVALID'
+    UNSUPPORTED_MEDIA_TYPE:
+      description: The `Content-Type` is not the one the endpoint accepts.
+      headers:
+        Accept:
+          description: The accepted types.
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            UNSUPPORTED_MEDIA_TYPE:
+              $ref: '#/components/examples/UNSUPPORTED_MEDIA_TYPE'
+    CV_FILE_SIZE_EXCEEDED:
+      description: The uploaded file or the whole upload request is larger than allowed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            CV_FILE_SIZE_EXCEEDED:
+              $ref: '#/components/examples/CV_FILE_SIZE_EXCEEDED'
+    INVALID_REQUEST_PARAMETER:
+      description: A path or query parameter has the wrong format or is out of range.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            INVALID_REQUEST_PARAMETER:
+              $ref: '#/components/examples/INVALID_REQUEST_PARAMETER'
+    INTERNAL_ERROR:
+      description: An unexpected server error occurred.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          examples:
+            INTERNAL_ERROR:
+              $ref: '#/components/examples/INTERNAL_ERROR'
+  examples:
+    ACCESS_TOKEN_INVALID:
+      value:
+        code: ACCESS_TOKEN_INVALID
+        message: The access token is invalid or has expired
+        path: /api/v1/users/me
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    INVALID_REQUEST_BODY:
+      value:
+        code: INVALID_REQUEST_BODY
+        message: Malformed JSON in request body
+        path: /api/v1/auth/login
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    UNSUPPORTED_MEDIA_TYPE:
+      value:
+        code: UNSUPPORTED_MEDIA_TYPE
+        message: Content type not supported
+        path: /api/v1/auth/login
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    MISSING_REQUEST_PART:
+      value:
+        code: MISSING_REQUEST_PART
+        message: Missing required request part
+        path: /api/v1/cvs
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    CV_FILE_SIZE_EXCEEDED:
+      value:
+        code: CV_FILE_SIZE_EXCEEDED
+        message: The CV file exceeds the maximum allowed size
+        path: /api/v1/cvs
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    INVALID_REQUEST_PARAMETER:
+      value:
+        code: INVALID_REQUEST_PARAMETER
+        message: Invalid request parameter value
+        path: /api/v1/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/offers
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    INTERNAL_ERROR:
+      value:
+        code: INTERNAL_ERROR
+        message: Internal server error. Please try again later
+        path: /api/v1/users/me
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    VALIDATION_ERROR_EMAIL:
+      value:
+        code: VALIDATION_ERROR
+        message: Validation failed for the request
+        path: /api/v1/auth/login
+        timestamp: '2026-12-03T14:05:09.123456Z'
+        details:
+          - field: email
+            message: must be a well-formed email address
+    VALIDATION_ERROR_REFRESH_TOKEN:
+      value:
+        code: VALIDATION_ERROR
+        message: Validation failed for the request
+        path: /api/v1/auth/refresh
+        timestamp: '2026-12-03T14:05:09.123456Z'
+        details:
+          - field: refreshToken
+            message: must not be blank
+    VALIDATION_ERROR_NEW_PASSWORD:
+      value:
+        code: VALIDATION_ERROR
+        message: Validation failed for the request
+        path: /api/v1/users/me/password
+        timestamp: '2026-12-03T14:05:09.123456Z'
+        details:
+          - field: newPassword
+            message: size must be at least 8
+    VALIDATION_ERROR_PASSWORD:
+      value:
+        code: VALIDATION_ERROR
+        message: Validation failed for the request
+        path: /api/v1/users/me
+        timestamp: '2026-12-03T14:05:09.123456Z'
+        details:
+          - field: password
+            message: must not be blank
+    EMAIL_ALREADY_EXISTS:
+      value:
+        code: EMAIL_ALREADY_EXISTS
+        message: This email is already registered
+        path: /api/v1/auth/register
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    INVALID_CREDENTIALS:
+      value:
+        code: INVALID_CREDENTIALS
+        message: Invalid email or password
+        path: /api/v1/auth/login
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    REFRESH_TOKEN_INVALID:
+      value:
+        code: REFRESH_TOKEN_INVALID
+        message: The refresh token is invalid
+        path: /api/v1/auth/refresh
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    USER_NOT_FOUND:
+      value:
+        code: USER_NOT_FOUND
+        message: User not found
+        path: /api/v1/users/me
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    INVALID_CURRENT_PASSWORD:
+      value:
+        code: INVALID_CURRENT_PASSWORD
+        message: The current password is incorrect
+        path: /api/v1/users/me/password
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    NEW_PASSWORD_SAME_AS_CURRENT:
+      value:
+        code: NEW_PASSWORD_SAME_AS_CURRENT
+        message: The new password must be different from the current one
+        path: /api/v1/users/me/password
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    CV_FILE_EMPTY:
+      value:
+        code: CV_FILE_EMPTY
+        message: The CV file is empty
+        path: /api/v1/cvs
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    CV_FILE_NAME_INVALID:
+      value:
+        code: CV_FILE_NAME_INVALID
+        message: The CV file name is invalid
+        path: /api/v1/cvs
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    CV_FILE_INVALID_FORMAT:
+      value:
+        code: CV_FILE_INVALID_FORMAT
+        message: The CV file must be a valid PDF
+        path: /api/v1/cvs
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    CV_FILE_ENCRYPTED:
+      value:
+        code: CV_FILE_ENCRYPTED
+        message: The CV file is password-protected and cannot be read
+        path: /api/v1/cvs
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    CV_FILE_PAGE_COUNT_EXCEEDED:
+      value:
+        code: CV_FILE_PAGE_COUNT_EXCEEDED
+        message: The CV file exceeds the maximum allowed number of pages
+        path: /api/v1/cvs
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    CV_FILE_WITHOUT_TEXT:
+      value:
+        code: CV_FILE_WITHOUT_TEXT
+        message: The CV file contains no extractable text
+        path: /api/v1/cvs
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    CV_FILE_TEXT_LENGTH_EXCEEDED:
+      value:
+        code: CV_FILE_TEXT_LENGTH_EXCEEDED
+        message: The text of the CV file exceeds the maximum allowed length
+        path: /api/v1/cvs
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    CV_LIMIT_EXCEEDED:
+      value:
+        code: CV_LIMIT_EXCEEDED
+        message: You have reached the maximum number of CVs allowed
+        path: /api/v1/cvs
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    CV_NOT_FOUND:
+      value:
+        code: CV_NOT_FOUND
+        message: CV not found
+        path: /api/v1/cvs/3f6c9a1e-7b2d-4c8e-9a5f-1d2e3b4c5a69
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    VALIDATION_ERROR_NAME:
+      value:
+        code: VALIDATION_ERROR
+        message: Validation failed for the request
+        path: /api/v1/search-processes
+        timestamp: '2026-12-03T14:05:09.123456Z'
+        details:
+          - field: name
+            message: must not be blank
+    VALIDATION_ERROR_JOB_POSITION:
+      value:
+        code: VALIDATION_ERROR
+        message: Validation failed for the request
+        path: /api/v1/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/configurations
+        timestamp: '2026-12-03T14:05:09.123456Z'
+        details:
+          - field: jobPosition
+            message: must not be blank
+    SEARCH_PROCESS_LIMIT_REACHED:
+      value:
+        code: SEARCH_PROCESS_LIMIT_REACHED
+        message: You have reached the maximum number of search processes allowed
+        path: /api/v1/search-processes
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    SEARCH_PROCESS_NOT_FOUND:
+      value:
+        code: SEARCH_PROCESS_NOT_FOUND
+        message: Search process not found
+        path: /api/v1/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    CONFIGURATION_NOT_FOUND:
+      value:
+        code: CONFIGURATION_NOT_FOUND
+        message: Configuration not found
+        path: /api/v1/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/configurations/c4e2a7b9-1f3d-4b6a-8e5c-2d9f7a1b3c58
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    OFFER_NOT_FOUND:
+      value:
+        code: OFFER_NOT_FOUND
+        message: Offer not found
+        path: /api/v1/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/offers/e7d3b1a5-6c2f-4e8d-9b4a-1f5c7e9d2a36
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    SEARCH_PROCESS_WITHOUT_CONFIGURATION:
+      value:
+        code: SEARCH_PROCESS_WITHOUT_CONFIGURATION
+        message: The search process has no configuration
+        path: /api/v1/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/offers/e7d3b1a5-6c2f-4e8d-9b4a-1f5c7e9d2a36/evaluations
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    EVALUATION_ALREADY_EXISTS:
+      value:
+        code: EVALUATION_ALREADY_EXISTS
+        message: The offer is already evaluated with the current configuration of the search process
+        path: /api/v1/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/offers/e7d3b1a5-6c2f-4e8d-9b4a-1f5c7e9d2a36/evaluations
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    EVALUATION_LIMIT_EXCEEDED:
+      value:
+        code: EVALUATION_LIMIT_EXCEEDED
+        message: You have reached the maximum number of offer evaluations allowed per day. Please try again later
+        path: /api/v1/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/offers/e7d3b1a5-6c2f-4e8d-9b4a-1f5c7e9d2a36/evaluations
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    EVALUATION_UNAVAILABLE:
+      value:
+        code: EVALUATION_UNAVAILABLE
+        message: The offer could not be evaluated right now. Please try again later
+        path: /api/v1/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/offers/e7d3b1a5-6c2f-4e8d-9b4a-1f5c7e9d2a36/evaluations
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    SEARCH_PROCESS_WITHOUT_CV:
+      value:
+        code: SEARCH_PROCESS_WITHOUT_CV
+        message: The search process has no CV
+        path: /api/v1/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/offers/e7d3b1a5-6c2f-4e8d-9b4a-1f5c7e9d2a36/analyses
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    ANALYSIS_ALREADY_EXISTS:
+      value:
+        code: ANALYSIS_ALREADY_EXISTS
+        message: The offer is already analyzed with the current configuration and CV of the search process
+        path: /api/v1/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/offers/e7d3b1a5-6c2f-4e8d-9b4a-1f5c7e9d2a36/analyses
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    ANALYSIS_LIMIT_EXCEEDED:
+      value:
+        code: ANALYSIS_LIMIT_EXCEEDED
+        message: You have reached the maximum number of offer analyses allowed per day. Please try again later
+        path: /api/v1/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/offers/e7d3b1a5-6c2f-4e8d-9b4a-1f5c7e9d2a36/analyses
+        timestamp: '2026-12-03T14:05:09.123456Z'
+    ANALYSIS_UNAVAILABLE:
+      value:
+        code: ANALYSIS_UNAVAILABLE
+        message: The offer could not be analyzed right now. Please try again later
+        path: /api/v1/search-processes/9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d/offers/e7d3b1a5-6c2f-4e8d-9b4a-1f5c7e9d2a36/analyses
+        timestamp: '2026-12-03T14:05:09.123456Z'
