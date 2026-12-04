@@ -92,6 +92,7 @@ JobLens is a REST backend for job searching. A user creates search processes, ea
     - `DELETE /search-processes/{publicId}`
     - `PUT /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/favourite`
     - `DELETE /search-processes/{searchProcessPublicId}/offers/{offerPublicId}/favourite`
+- **CORS:** browser applications can call the API from the allowed origins, which are configured by whoever deploys the API. Allowed methods: `GET`, `POST`, `PUT`, `DELETE` and `OPTIONS`. Allowed request headers: `Authorization` and `Content-Type`. The browser can read the `Content-Disposition` response header (see [3.3](#33-get-a-cv-file)). A preflight request (`OPTIONS`) needs no access token. A request from an origin that is not allowed, preflight or not, gets `403 Forbidden` with the plain-text body `Invalid CORS request`, which does not follow the [error format](#04-error-format).
 
 ### 0.3 Authentication
 
