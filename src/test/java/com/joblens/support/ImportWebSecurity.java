@@ -2,6 +2,7 @@ package com.joblens.support;
 
 import com.joblens.infrastructure.config.ClockConfig;
 import com.joblens.infrastructure.exception.ErrorResponseFactory;
+import com.joblens.infrastructure.security.CorsConfig;
 import com.joblens.infrastructure.security.SecurityConfig;
 import com.joblens.infrastructure.security.SecurityErrorHandler;
 import org.springframework.context.annotation.Import;
@@ -17,6 +18,7 @@ import java.lang.annotation.Target;
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
-@Import({SecurityConfig.class, SecurityErrorHandler.class, ErrorResponseFactory.class, ClockConfig.class})
+@Import({SecurityConfig.class, CorsConfig.class, SecurityErrorHandler.class, ErrorResponseFactory.class,
+        ClockConfig.class})
 public @interface ImportWebSecurity {
 }
