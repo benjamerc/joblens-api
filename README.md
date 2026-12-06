@@ -1,3 +1,5 @@
+English | [Español](README.es.md)
+
 # JobLens
 
 A Spring Boot REST backend that collects job offers from Get on Board, scores them with AI against each user's search criteria, and analyzes offers against the user's CV.
