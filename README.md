@@ -14,7 +14,7 @@ A Spring Boot REST backend that collects job offers from Get on Board, scores th
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![OpenAPI](https://img.shields.io/badge/OpenAPI-3.0.3-6BA539?logo=openapiinitiative&logoColor=white)
 ![Testcontainers](https://img.shields.io/badge/Testcontainers-291A3F)
-![Tests](https://img.shields.io/badge/tests-1260%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-1269%20passing-brightgreen)
 
 ---
 
@@ -46,7 +46,7 @@ A user creates **search processes**. Each process has a **configuration** (job p
 | **Usage limits** | Per user: 10 CVs, 5 search processes, and over a rolling 24 hours (in memory) 20 manual evaluations, 10 analyses and 5 immediate ingestions (`EvaluationRateLimiter`, `AnalysisRateLimiter`, `ImmediateIngestionRateLimiter`). |
 | **Schema under control** | Flyway owns the schema (9 tables) and Hibernate only validates it (`ddl-auto: validate`). Tables have an internal `BIGINT` key plus a `public_id UUID`, and only the UUID is exposed. |
 | **Hand-written OpenAPI** | `openapi.yaml` describes 29 operations. `OpenApiController` serves it with Swagger UI from the `swagger-ui` webjar, without Springdoc. Both are off by default, and webjars are denied when they are off (`SecurityConfig`). |
-| **Tests** | 1260 tests: unit, web slice, repository and end-to-end flow tests, with the integration tests on a real PostgreSQL 18 through Testcontainers. |
+| **Tests** | 1269 tests: unit, web slice, repository and end-to-end flow tests, with the integration tests on a real PostgreSQL 18 through Testcontainers. |
 
 ## Architecture
 
@@ -252,7 +252,7 @@ Docker must be running: integration tests start PostgreSQL 18 with Testcontainer
 ./mvnw test -Dtest=CvControllerTest                # one class
 ```
 
-**1260 tests**, 0 failures in the last full run (about 1.5 minutes).
+**1269 tests**, 0 failures in the last full run (about 1.5 minutes).
 
 | Kind | Setup | What it covers |
 |---|---|---|
