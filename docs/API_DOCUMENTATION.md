@@ -1,3 +1,5 @@
+English | [Español](API_DOCUMENTATION.es.md)
+
 # JobLens API Documentation
 
 | Attribute | Detail |

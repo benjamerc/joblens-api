@@ -199,7 +199,7 @@ Spring carga `.env` mediante `spring.config.import`, y `docker-compose.yml` tamb
 
 ## Documentación de la API
 
-- **Referencia completa:** [docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md): cada endpoint, sus reglas de validación, códigos de error, límites y ejemplos.
+- **Referencia completa:** [docs/API_DOCUMENTATION.es.md](docs/API_DOCUMENTATION.es.md): cada endpoint, sus reglas de validación, códigos de error, límites y ejemplos.
 - **Interactiva:** con `OPENAPI_ENABLED=true`, Swagger UI está en `http://localhost:8080/swagger-ui` y la especificación en `http://localhost:8080/openapi.yaml` (fuera de la ruta base de la API). Ambos están desactivados por defecto.
 
 Todos los endpoints están bajo `/api/v1`. Solo `/auth/**` es público; todo lo demás requiere `Authorization: Bearer <accessToken>`.
