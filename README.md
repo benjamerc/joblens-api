@@ -4,13 +4,19 @@ A Spring Boot REST backend that collects job offers from Get on Board, scores th
 
 ![Java](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1-6DB33F?logo=springboot&logoColor=white)
+![Spring Security](https://img.shields.io/badge/Spring%20Security-6DB33F?logo=springsecurity&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white)
+![Flyway](https://img.shields.io/badge/Flyway-CC0200?logo=flyway&logoColor=white)
+![JWT](https://img.shields.io/badge/JWT-000000?logo=jsonwebtokens&logoColor=white)
+![Groq](https://img.shields.io/badge/Groq-F55036)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![OpenAPI](https://img.shields.io/badge/OpenAPI-3.0.3-6BA539?logo=openapiinitiative&logoColor=white)
+![Testcontainers](https://img.shields.io/badge/Testcontainers-291A3F)
+![Tests](https://img.shields.io/badge/tests-1260%20passing-brightgreen)
 
 ---
 
-## 📌 What it does
+## What it does
 
 A user creates **search processes**. Each process has a **configuration** (job position, technologies, experience, location, work mode, excluded keywords) and can have a **CV**. JobLens fetches matching offers from Get on Board, scores each one from 0 to 100 with a short justification in Spanish, and keeps the results per process.
 
@@ -23,7 +29,7 @@ A user creates **search processes**. Each process has a **configuration** (job p
 - **Manual re-evaluation:** scores an offer again with the process's current configuration, only when the user asks.
 - **AI analysis:** on request, relevance, application tips, CV strengths, gaps and suggestions for one offer, based on the active configuration and CV.
 
-## ✨ Highlights
+## Highlights
 
 | Area | How it works, and where |
 |---|---|
@@ -40,7 +46,7 @@ A user creates **search processes**. Each process has a **configuration** (job p
 | **Hand-written OpenAPI** | `openapi.yaml` describes 29 operations. `OpenApiController` serves it with Swagger UI from the `swagger-ui` webjar, without Springdoc. Both are off by default, and webjars are denied when they are off (`SecurityConfig`). |
 | **Tests** | 1260 tests: unit, web slice, repository and end-to-end flow tests, with the integration tests on a real PostgreSQL 18 through Testcontainers. |
 
-## 🏗️ Architecture
+## Architecture
 
 A modular monolith under `com.joblens`. Each domain module has `api` / `domain` / `infrastructure` / `web` packages (`configuration` has no `infrastructure`).
 
@@ -120,7 +126,7 @@ sequenceDiagram
     end
 ```
 
-## 🧰 Tech stack
+## Tech stack
 
 | Layer | Technology |
 |---|---|
@@ -134,18 +140,23 @@ sequenceDiagram
 | Tests | JUnit, Mockito, AssertJ, Testcontainers |
 | Tooling | Maven Wrapper, Docker Compose |
 
-## 🚀 Getting started
+## Getting started
 
 **Requirements:** JDK 21 and Docker. Maven is not needed: the repository includes the Maven Wrapper.
 
 ```bash
-# 1. Create your local configuration
-cp .env.example .env        # then set POSTGRES_PASSWORD, JWT_SECRET and GROQ_API_KEY
+# 1. Clone the repository
+git clone https://github.com/benjamerc/joblens-api.git
+cd joblens-api
 
-# 2. Start PostgreSQL 18 (reads .env)
+# 2. Create your local configuration
+cp .env.example .env        # then set POSTGRES_PASSWORD, JWT_SECRET and GROQ_API_KEY
+openssl rand -base64 48     # a JWT_SECRET value: used as raw text, must be at least 32 bytes
+
+# 3. Start PostgreSQL 18 (reads .env)
 docker compose up -d
 
-# 3. Run the application (Flyway creates the schema on startup)
+# 4. Run the application (Flyway creates the schema on startup)
 ./mvnw spring-boot:run      # Windows PowerShell: .\mvnw.cmd spring-boot:run
 ```
 
@@ -153,7 +164,7 @@ The API is served at `http://localhost:8080/api/v1`.
 
 Without `GROQ_API_KEY` the application still starts, but scoring, normalization and analyses fail. To develop without calling Get on Board and Groq, set `app.offer.ingestion.enabled` to `false`.
 
-## ⚙️ Configuration
+## Configuration
 
 Spring loads `.env` through `spring.config.import`, and `docker-compose.yml` reads it too.
 
@@ -184,7 +195,7 @@ Spring loads `.env` through `spring.config.import`, and `docker-compose.yml` rea
 
 </details>
 
-## 📖 API documentation
+## API documentation
 
 - **Full reference:** [docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md): every endpoint, its validation rules, error codes, limits and examples.
 - **Interactive:** with `OPENAPI_ENABLED=true`, Swagger UI is at `http://localhost:8080/swagger-ui` and the spec at `http://localhost:8080/openapi.yaml` (outside the API base path). Both are off by default.
@@ -230,7 +241,7 @@ Every error has the same shape:
 }
 ```
 
-## 🧪 Testing
+## Testing
 
 Docker must be running: integration tests start PostgreSQL 18 with Testcontainers. No `.env` is needed.
 
@@ -250,7 +261,11 @@ Docker must be running: integration tests start PostgreSQL 18 with Testcontainer
 
 Tests never call Get on Board or Groq: the LLM ports are replaced with mocks or fakes, and ingestion is disabled in the `test` profile.
 
-## 👤 Author
+## Author
 
 **Benjamín Merchán**
-GitHub: [@benjamerc](https://github.com/benjamerc) · Portfolio: [benjamerc.github.io](https://benjamerc.github.io)
+GitHub: [@benjamerc](https://github.com/benjamerc)
+
+## License
+
+This project is licensed under the MIT License. See [LICENSE](LICENSE).
