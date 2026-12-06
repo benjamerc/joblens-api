@@ -243,6 +243,24 @@ class CvControllerTest {
     }
 
     @Test
+    void getFile_cvNotFoundWithAcceptPdf_returns404JsonCvNotFound() throws Exception {
+        when(cvService.getFile(AUTHENTICATED_USER, CV_ID)).thenThrow(new CvNotFoundException());
+
+        expectError(mockMvc.perform(authenticated(get("/api/v1/cvs/" + CV_ID).accept(MediaType.APPLICATION_PDF))),
+                404, "CV_NOT_FOUND", "CV not found", "/api/v1/cvs/" + CV_ID)
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON));
+    }
+
+    @Test
+    void getFile_invalidPublicIdWithAcceptPdf_returns400JsonInvalidRequestParameter() throws Exception {
+        expectError(mockMvc.perform(authenticated(get("/api/v1/cvs/not-a-uuid").accept(MediaType.APPLICATION_PDF))),
+                400, "INVALID_REQUEST_PARAMETER", "Invalid request parameter value", "/api/v1/cvs/not-a-uuid")
+                .andExpect(content().contentType(MediaType.APPLICATION_JSON));
+
+        verifyNoInteractions(cvService);
+    }
+
+    @Test
     void getFile_missingToken_returns401AccessTokenInvalid() throws Exception {
         expectUnauthorized(mockMvc.perform(get("/api/v1/cvs/" + CV_ID)), "/api/v1/cvs/" + CV_ID);
 

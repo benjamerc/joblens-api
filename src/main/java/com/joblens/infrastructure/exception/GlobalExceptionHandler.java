@@ -80,7 +80,8 @@ public class GlobalExceptionHandler {
                                                                HttpServletRequest request) {
         ResponseEntity<ApiError> response = errors.build(ErrorCode.UNSUPPORTED_MEDIA_TYPE, request);
         // Keeps the Accept header Spring would send with the supported media types.
-        return ResponseEntity.status(response.getStatusCode()).headers(ex.getHeaders()).body(response.getBody());
+        return ResponseEntity.status(response.getStatusCode()).headers(response.getHeaders()).headers(ex.getHeaders())
+                .body(response.getBody());
     }
 
     // Today the only multipart endpoint is POST /cvs (a single PDF per request),
