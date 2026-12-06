@@ -45,7 +45,7 @@ A user creates **search processes**. Each process has a **configuration** (job p
 | **Offer cleanup** | Daily at 04:00 (`OfferCleanupScheduler`), deletes offers stored more than 365 days ago that no process evaluated since, in batches of 500, one transaction per batch. |
 | **Usage limits** | Per user: 10 CVs, 5 search processes, and over a rolling 24 hours (in memory) 20 manual evaluations, 10 analyses and 5 immediate ingestions (`EvaluationRateLimiter`, `AnalysisRateLimiter`, `ImmediateIngestionRateLimiter`). |
 | **Schema under control** | Flyway owns the schema (9 tables) and Hibernate only validates it (`ddl-auto: validate`). Tables have an internal `BIGINT` key plus a `public_id UUID`, and only the UUID is exposed. |
-| **Hand-written OpenAPI** | `openapi.yaml` describes 29 operations. `OpenApiController` serves it with Swagger UI from the `swagger-ui` webjar, without Springdoc. Both are off by default, and webjars are denied when they are off (`SecurityConfig`). |
+| **Hand-written OpenAPI** | `openapi.yaml` describes 29 operations. `OpenApiController` serves it with Swagger UI from the `swagger-ui` webjar, without Springdoc. Both are off by default, and webjars are denied when they are off (`SecurityConfig`). A contract test (`OpenApiContractTest`) exercises all 29 operations and checks their responses against the spec, and a guard fails the build if an operation is left uncovered. |
 | **Tests** | 1269 tests: unit, web slice, repository and end-to-end flow tests, with the integration tests on a real PostgreSQL 18 through Testcontainers. |
 
 ## Architecture
@@ -260,6 +260,7 @@ Docker must be running: integration tests start PostgreSQL 18 with Testcontainer
 | Web slice | `@WebMvcTest` + `@ImportWebSecurity` | Controllers, validation, security and the JSON error contract |
 | Repository | `@JpaSliceTest` (Testcontainers) | Queries and mappings against the Flyway schema |
 | Flow | `@FlowIntegrationTest` (Testcontainers) | End-to-end HTTP flows per module |
+| Contract | `@FlowIntegrationTest` (Testcontainers) + OpenAPI validator | All 29 operations and 37 error cases, checked against `openapi.yaml` |
 
 Tests never call Get on Board or Groq: the LLM ports are replaced with mocks or fakes, and ingestion is disabled in the `test` profile.
 

@@ -45,7 +45,7 @@ Un usuario crea **procesos de búsqueda**. Cada proceso tiene una **configuraci�
 | **Limpieza de ofertas** | Todos los días a las 04:00 (`OfferCleanupScheduler`), elimina las ofertas guardadas hace más de 365 días que ningún proceso evaluó desde entonces, en lotes de 500, una transacción por lote. |
 | **Límites de uso** | Por usuario: 10 CVs, 5 procesos de búsqueda y, en una ventana móvil de 24 horas (en memoria), 20 evaluaciones manuales, 10 análisis y 5 ingestas inmediatas (`EvaluationRateLimiter`, `AnalysisRateLimiter`, `ImmediateIngestionRateLimiter`). |
 | **Esquema bajo control** | Flyway es dueño del esquema (9 tablas) y Hibernate solo lo valida (`ddl-auto: validate`). Las tablas tienen una clave interna `BIGINT` más un `public_id UUID`, y solo se expone el UUID. |
-| **OpenAPI escrito a mano** | `openapi.yaml` describe 29 operaciones. `OpenApiController` lo sirve junto con Swagger UI desde el webjar `swagger-ui`, sin Springdoc. Ambos están desactivados por defecto, y los webjars se deniegan cuando están desactivados (`SecurityConfig`). |
+| **OpenAPI escrito a mano** | `openapi.yaml` describe 29 operaciones. `OpenApiController` lo sirve junto con Swagger UI desde el webjar `swagger-ui`, sin Springdoc. Ambos están desactivados por defecto, y los webjars se deniegan cuando están desactivados (`SecurityConfig`). Un test de contrato (`OpenApiContractTest`) ejecuta las 29 operaciones y comprueba sus respuestas contra la especificación, y una guarda hace fallar el build si alguna operación queda sin cubrir. |
 | **Tests** | 1269 tests: unitarios, de capa web, de repositorio y de flujo de extremo a extremo, con los tests de integración sobre un PostgreSQL 18 real mediante Testcontainers. |
 
 ## Arquitectura
@@ -260,6 +260,7 @@ Docker debe estar en ejecución: los tests de integración levantan PostgreSQL 1
 | Capa web | `@WebMvcTest` + `@ImportWebSecurity` | Controladores, validación, seguridad y el contrato JSON de errores |
 | Repositorio | `@JpaSliceTest` (Testcontainers) | Consultas y mapeos contra el esquema de Flyway |
 | Flujo | `@FlowIntegrationTest` (Testcontainers) | Flujos HTTP de extremo a extremo por módulo |
+| Contrato | `@FlowIntegrationTest` (Testcontainers) + validador de OpenAPI | Las 29 operaciones y 37 casos de error, comprobados contra `openapi.yaml` |
 
 Los tests nunca llaman a Get on Board ni a Groq: los puertos del LLM se reemplazan por mocks o fakes, y la ingesta está desactivada en el perfil `test`.
 
