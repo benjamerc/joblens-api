@@ -80,6 +80,7 @@ JobLens es un backend REST para buscar trabajo. Un usuario crea procesos de bús
 
 - **URL base (local):** `http://localhost:8080/api/v1`. Incluye la versión de la API. El puerto es el predeterminado de Spring Boot, porque la aplicación no configura ningún puerto. Todas las rutas de endpoints de este documento son relativas a la URL base, por ejemplo `/auth/login`.
 - **`$BASE_URL` en los ejemplos con `curl`:** representa la URL base. Asígnala una vez con `export BASE_URL=http://localhost:8080/api/v1`. Para otro entorno, este valor es lo único que hay que cambiar.
+- **Producción:** la API también está desplegada en `https://joblens-api-62y8.onrender.com/api/v1`. Para usarla, asígnala con `export BASE_URL=https://joblens-api-62y8.onrender.com/api/v1`.
 - **Versionado:** la versión de la API es el segmento `/v1` de la URL base. No hay un header de versión.
 - **Tipos de contenido:** los cuerpos de las solicitudes y de las respuestas son JSON (`application/json`), excepto en estos endpoints:
   - **Solicitudes cuyo cuerpo no es JSON:**

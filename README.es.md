@@ -4,6 +4,8 @@
 
 Un backend REST en Spring Boot que recopila ofertas de trabajo de Get on Board, las puntúa con IA según los criterios de búsqueda de cada usuario y analiza las ofertas en relación con el CV del usuario.
 
+**API en vivo:** `https://joblens-api-62y8.onrender.com/api/v1`. Se ejecuta en un plan gratuito, así que la primera solicitud tras un período de inactividad puede tardar un par de minutos.
+
 ![Java](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1-6DB33F?logo=springboot&logoColor=white)
 ![Spring Security](https://img.shields.io/badge/Spring%20Security-6DB33F?logo=springsecurity&logoColor=white)
