@@ -4,6 +4,8 @@ English | [Español](README.es.md)
 
 A Spring Boot REST backend that collects job offers from Get on Board, scores them with AI against each user's search criteria, and analyzes offers against the user's CV.
 
+**Live demo:** https://joblens-web.vercel.app
+
 **Live API:** `https://joblens-api-62y8.onrender.com/api/v1`. It runs on a free plan, so the first request after a period of inactivity can take a couple of minutes.
 
 ![Java](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)
